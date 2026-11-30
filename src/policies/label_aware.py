@@ -64,7 +64,7 @@ class LabelAwarePolicy:
             self.__representatives[label] = node_id
             self.__creator_id = node_id
             return self.__top_layer
-        return min(height, self.__top_layer - 1)
+        return min(height, max(self.__top_layer - 1, 0))
 
     def nodes_to_promote(self, new_top_layer: LayerId) -> Sequence[NodeId]:
         """Return the representatives that must join a newly created layer.
