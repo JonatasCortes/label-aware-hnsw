@@ -29,6 +29,10 @@ class ScriptedPolicy:
         self.node_existed_when_asked: list[bool] = []
         self.promote_calls: list[tuple[LayerId, NodeId | None]] = []
 
+    @property
+    def requires_labels(self) -> bool:
+        return False
+
     def assign_top_layer(self, node_id: NodeId, label: ClassLabel | None) -> LayerId:
         self.assign_calls.append((node_id, label))
         if self.graph is not None:

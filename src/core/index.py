@@ -56,6 +56,7 @@ class HnswIndex:
 
     def __init__(self, config: IndexConfig, policy: LevelPolicy) -> None:
         self.__config = config
+        self.__requires_labels = policy.requires_labels
         self.__space = Space(config.dimension, config.metric)
         self.__graph = LayeredGraph()
         self.__inserter = NodeInserter(config, self.__graph,
@@ -94,6 +95,9 @@ class HnswIndex:
         """
         if labels is not None and len(labels) != len(vectors):
             raise ValueError("labels and vectors must have the same length.")
+
+        if self.__requires_labels and labels is None:
+            raise ValueError("this policy requires a label for each vector.")
 
         self.__space.stats.reset()
         node_ids = self.__space.add(vectors)

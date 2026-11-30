@@ -29,6 +29,11 @@ class ClassicPolicy:
         self.__level_multiplier = 1.0 / math.log(max_neighbors)
         self.__generator = np.random.default_rng(seed)
 
+    @property
+    def requires_labels(self) -> bool:
+        """Return ``False``: this policy ignores classes."""
+        return False
+
     def assign_top_layer(self, node_id: NodeId, label: ClassLabel | None) -> LayerId:
         """Draw the top layer of a node.
 

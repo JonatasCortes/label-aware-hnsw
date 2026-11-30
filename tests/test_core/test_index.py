@@ -32,6 +32,10 @@ class FixedPolicy:
         self.tops = tops
         self.calls: list[tuple[NodeId, ClassLabel | None]] = []
 
+    @property
+    def requires_labels(self) -> bool:
+        return False
+
     def assign_top_layer(self, node_id: NodeId, label: ClassLabel | None) -> LayerId:
         self.calls.append((node_id, label))
         return 0 if self.tops is None else self.tops[node_id]

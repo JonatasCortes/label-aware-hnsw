@@ -33,6 +33,11 @@ class LabelAwarePolicy:
         self.__representatives: dict[ClassLabel, NodeId] = {}
         self.__creator_id: NodeId | None = None
 
+    @property
+    def requires_labels(self) -> bool:
+        """Return ``True``: layers are counted per class."""
+        return True
+
     def assign_top_layer(self, node_id: NodeId, label: ClassLabel | None) -> LayerId:
         """Choose the top layer of a node using its class counter.
 

@@ -17,6 +17,11 @@ class LevelPolicy(Protocol):
     called once per inserted node, in insertion order.
     """
 
+    @property
+    def requires_labels(self) -> bool:
+        """Whether every inserted node must come with a class label."""
+        ...
+
     def assign_top_layer(self, node_id: NodeId, label: ClassLabel | None) -> LayerId:
         """Choose the top layer of a node that is about to be inserted.
 
@@ -26,7 +31,6 @@ class LevelPolicy(Protocol):
             Identifier the node will have in the index.
         label : ClassLabel | None
             Class of the node. Policies that ignore classes accept ``None``;
-            policies that need classes raise ``ValueError`` when it is missing.
 
         Returns
         -------
