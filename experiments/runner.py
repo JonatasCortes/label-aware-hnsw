@@ -33,15 +33,16 @@ def prepare_data(spec: ExperimentSpec, ratio: float | None, seed: int) -> tuple[
 
     Queries come from ``spec.load_queries`` when it is given, and are held
     out from the base otherwise. A separate query set is not affected by the
-    long tail, and the base is shuffled so that insertion order does not
-    follow the classes.
+    long tail. ``make_long_tail`` already shuffles its output, so the base is
+    shuffled here only when it keeps its natural distribution.
     """
     data = spec.load(seed)
     if ratio is not None:
         data = make_long_tail(data, ratio, seed)
     if spec.load_queries is None:
         return split_queries(data, spec.query_fraction, seed)
-    return _shuffled(data, seed), spec.load_queries(seed)
+    base = data if ratio is not None else _shuffled(data, seed)
+    return base, spec.load_queries(seed)
 
 
 def _shuffled(data: LabeledVectors, seed: int) -> LabeledVectors:
