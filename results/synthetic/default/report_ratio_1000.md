@@ -30,8 +30,8 @@ Seeds: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9. Base: 26694 vectors. Queries per seed: 2949
 
 | algorithm | build distances | vs first | build seconds |
 |---|---|---|---|
-| hnsw | 124507840 | +0.0% | 67.10 |
-| label-aware | 124172272 | -0.3% | 67.48 |
+| hnsw | 124507840 | +0.0% | 66.64 |
+| label-aware | 124172272 | -0.3% | 66.23 |
 
 ## Recall at equal cost (pooled over seeds)
 
