@@ -2,7 +2,11 @@
 
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+import numpy as np
+from numpy import int32
+from numpy.typing import NDArray
 
 from src.config import IndexConfig, SearchConfig
 from src.core.index import HnswIndex, QueryResult
@@ -11,6 +15,8 @@ from src.core.types import FloatArray, IndexArray, LabeledVectors, RecallReport
 from src.evaluation.ground_truth import exact_neighbors
 from src.evaluation.metrics import measure_recall, recall_per_query
 from src.policies.base import LevelPolicy
+
+CountArray = NDArray[int32]
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,27 @@ class CurvePoint:
     mean_hops: float
 
 
+@dataclass(frozen=True, eq=False)
+class PerQuery:
+    """Measurements of every query, one row per candidate list size.
+
+    Attributes
+    ----------
+    recalls : FloatArray
+        Recall@k of each query, shape ``(n_points, n_queries)``.
+    distances : CountArray
+        Distance computations spent by each query, same shape.
+    """
+
+    recalls: FloatArray
+    distances: CountArray
+
+    def __post_init__(self) -> None:
+        if self.recalls.ndim != 2 or self.recalls.shape != self.distances.shape:
+            raise ValueError(
+                "recalls and distances must be matrices of the same shape.")
+
+
 @dataclass(frozen=True)
 class AlgorithmResult:
     """Everything measured for one algorithm.
@@ -93,12 +120,16 @@ class AlgorithmResult:
         Wall-clock time spent building the index.
     curve : tuple[CurvePoint, ...]
         One point per candidate list size, in the order of the settings.
+    per_query : PerQuery | None
+        Result of every single query. ``None`` for runs saved before this
+        was recorded. Not used when comparing results.
     """
 
     name: str
     build_stats: SearchStats
     build_seconds: float
     curve: tuple[CurvePoint, ...]
+    per_query: PerQuery | None = field(default=None, compare=False)
 
 
 def run_benchmark(algorithms: Sequence[Algorithm], config: IndexConfig, base: LabeledVectors, queries: LabeledVectors, settings: BenchmarkSettings) -> list[AlgorithmResult]:
@@ -138,12 +169,16 @@ def _run_algorithm(algorithm: Algorithm, config: IndexConfig, base: LabeledVecto
     started = time.perf_counter()
     index.add(base.vectors, base.labels)
     build_seconds = time.perf_counter() - started
-    curve = tuple(_measure_point(index, base, queries, truth, candidates, settings)
-                  for candidates in settings.candidates)
-    return AlgorithmResult(algorithm.name, index.build_stats, build_seconds, curve)
+    measured = [_measure_point(index, base, queries, truth, candidates, settings)
+                for candidates in settings.candidates]
+    per_query = PerQuery(np.stack([recalls for _, recalls, _ in measured]),
+                         np.stack([distances for _, _, distances in measured]))
+    curve = tuple(point for point, _, _ in measured)
+    return AlgorithmResult(algorithm.name, index.build_stats, build_seconds,
+                           curve, per_query)
 
 
-def _measure_point(index: HnswIndex, base: LabeledVectors, queries: LabeledVectors, truth: IndexArray, candidates: int, settings: BenchmarkSettings) -> CurvePoint:
+def _measure_point(index: HnswIndex, base: LabeledVectors, queries: LabeledVectors, truth: IndexArray, candidates: int, settings: BenchmarkSettings) -> tuple[CurvePoint, FloatArray, CountArray]:
     query_vectors: list[FloatArray] = list(queries.vectors)
     results = index.query_many(
         query_vectors, SearchConfig(settings.neighbors, candidates))
@@ -155,10 +190,13 @@ def _measure_point(index: HnswIndex, base: LabeledVectors, queries: LabeledVecto
         recall = RecallReport(float(recalls.mean()), {})
     else:
         recall = measure_recall(recalls, queries.labels, base.labels)
-    return CurvePoint(candidates, recall,
-                      total.distance_computations / count,
-                      total.nodes_visited / count,
-                      total.total_hops / count)
+    point = CurvePoint(candidates, recall,
+                       total.distance_computations / count,
+                       total.nodes_visited / count,
+                       total.total_hops / count)
+    distances: CountArray = np.array(
+        [result.stats.distance_computations for result in results], dtype=int32)
+    return point, recalls, distances
 
 
 def _sum_stats(results: Sequence[QueryResult]) -> SearchStats:

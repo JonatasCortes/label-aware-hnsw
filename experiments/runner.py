@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from numpy import intp
 
-from src.core.types import LabeledVectors
+from src.core.types import LabeledVectors, IndexArray, Labels
 from src.evaluation.benchmark import Algorithm, run_benchmark
 from src.evaluation.datasets import make_long_tail, split_queries
 from src.policies.classic import ClassicPolicy
@@ -81,6 +81,14 @@ def run_seed(spec: ExperimentSpec, ratio: float | None, seed: int, directory: Pa
     base, queries = prepare_data(spec, ratio, seed)
     results = run_benchmark(make_algorithms(spec, seed), spec.index_config,
                             base, queries, spec.settings)
-    record = RunRecord(seed, ratio, len(base), len(queries), tuple(results))
+    record = RunRecord(seed, ratio, len(base), len(queries), tuple(results),
+                       *_class_summary(base, queries))
     save_run(path, record)
     return record
+
+
+def _class_summary(base: LabeledVectors, queries: LabeledVectors) -> tuple[Labels | None, Labels | None, IndexArray | None]:
+    if base.labels is None or queries.labels is None:
+        return None, None, None
+    classes, sizes = np.unique(base.labels, return_counts=True)
+    return queries.labels, classes, sizes
