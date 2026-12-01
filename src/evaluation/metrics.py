@@ -46,33 +46,34 @@ def recall_per_query(found: Sequence[Sequence[NodeId]], truth: IndexArray) -> Fl
     return np.asarray(hits, dtype=float32) / neighbors
 
 
-def classify_classes(labels: Labels, few_below: int = 20, many_above: int = 100) -> dict[ClassLabel, ClassGroup]:
-    """Assign each class to a group by how many examples it has.
+def classify_classes(labels: Labels) -> dict[ClassLabel, ClassGroup]:
+    """Assign each class to a group by its position in the size ranking.
+
+    Classes are sorted by number of examples, ties broken by label, and cut
+    in thirds: the smallest third is ``FEW``, the middle third ``MEDIUM`` and
+    the largest third ``MANY``. When the number of classes is not a multiple
+    of three, the extra classes go to ``FEW``. Every group is non-empty as
+    long as there are at least three classes.
 
     Parameters
     ----------
     labels : Labels
         Class of every indexed vector.
-    few_below : int, default 20
-        Classes with fewer examples than this are ``FEW``.
-    many_above : int, default 100
-        Classes with more examples than this are ``MANY``. The rest are
-        ``MEDIUM``.
 
     Returns
     -------
     dict[ClassLabel, ClassGroup]
         Group of every class present in ``labels``.
     """
-    if not 1 <= few_below <= many_above:
-        raise ValueError(
-            "thresholds must satisfy 1 <= few_below <= many_above.")
     classes, sizes = np.unique(labels, return_counts=True)
-    return {int(label): _group_for_size(int(size), few_below, many_above)
-            for label, size in zip(classes, sizes)}
+    ranking = np.lexsort((classes, sizes))
+    third = len(classes) // 3
+    few_count = len(classes) - 2 * third
+    return {int(classes[class_position]): _group_for_rank(rank, few_count, third)
+            for rank, class_position in enumerate(ranking.tolist())}
 
 
-def measure_recall(recalls: FloatArray, query_labels: Labels, base_labels: Labels, few_below: int = 20, many_above: int = 100) -> RecallReport:
+def measure_recall(recalls: FloatArray, query_labels: Labels, base_labels: Labels) -> RecallReport:
     """Summarize per-query recall overall and by the group of each query's class.
 
     A query belongs to the group of its own class, measured on the indexed
@@ -86,10 +87,6 @@ def measure_recall(recalls: FloatArray, query_labels: Labels, base_labels: Label
         Class of each query. Every class must appear in ``base_labels``.
     base_labels : Labels
         Class of every indexed vector.
-    few_below : int, default 20
-        See ``classify_classes``.
-    many_above : int, default 100
-        See ``classify_classes``.
 
     Returns
     -------
@@ -99,7 +96,7 @@ def measure_recall(recalls: FloatArray, query_labels: Labels, base_labels: Label
     if len(recalls) == 0 or len(recalls) != len(query_labels):
         raise ValueError(
             "recalls and query_labels must have the same non-zero length.")
-    group_of = classify_classes(base_labels, few_below, many_above)
+    group_of = classify_classes(base_labels)
 
     positions: defaultdict[ClassGroup, list[int]] = defaultdict(list)
     for position, label in enumerate(query_labels.tolist()):
@@ -112,9 +109,9 @@ def measure_recall(recalls: FloatArray, query_labels: Labels, base_labels: Label
     return RecallReport(float(recalls.mean()), by_group)
 
 
-def _group_for_size(size: int, few_below: int, many_above: int) -> ClassGroup:
-    if size < few_below:
+def _group_for_rank(rank: int, few_count: int, medium_count: int) -> ClassGroup:
+    if rank < few_count:
         return ClassGroup.FEW
-    if size > many_above:
-        return ClassGroup.MANY
-    return ClassGroup.MEDIUM
+    if rank < few_count + medium_count:
+        return ClassGroup.MEDIUM
+    return ClassGroup.MANY

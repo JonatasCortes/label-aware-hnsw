@@ -32,7 +32,7 @@ class Algorithm:
 
 @dataclass(frozen=True)
 class BenchmarkSettings:
-    """Settings of the queries and of the recall report.
+    """Settings of the queries.
 
     Attributes
     ----------
@@ -41,16 +41,10 @@ class BenchmarkSettings:
     candidates : tuple[int, ...]
         Candidate list sizes (``ef``) to try. Each one gives a point of the
         recall against cost curve.
-    few_below : int, default 20
-        Classes with fewer examples than this are in the ``FEW`` group.
-    many_above : int, default 100
-        Classes with more examples than this are in the ``MANY`` group.
     """
 
     neighbors: int = 10
     candidates: tuple[int, ...] = (10, 20, 40, 80, 160, 320)
-    few_below: int = 20
-    many_above: int = 100
 
     def __post_init__(self) -> None:
         if self.neighbors < 1:
@@ -112,7 +106,8 @@ def run_benchmark(algorithms: Sequence[Algorithm], config: IndexConfig, base: La
 
     The base is inserted in the order it is given, so shuffle it before
     calling if class order must not matter. When both datasets are labeled,
-    recall is also reported by class group; otherwise only overall recall.
+    recall is also reported by class group (the smallest, middle and largest
+    third of the classes of the base); otherwise only overall recall.
 
     Parameters
     ----------
@@ -125,7 +120,7 @@ def run_benchmark(algorithms: Sequence[Algorithm], config: IndexConfig, base: La
     queries : LabeledVectors
         Query vectors, not present in the base.
     settings : BenchmarkSettings
-        Number of neighbors, candidate list sizes and group limits.
+        Number of neighbors and candidate list sizes.
 
     Returns
     -------
@@ -159,8 +154,7 @@ def _measure_point(index: HnswIndex, base: LabeledVectors, queries: LabeledVecto
     if base.labels is None or queries.labels is None:
         recall = RecallReport(float(recalls.mean()), {})
     else:
-        recall = measure_recall(recalls, queries.labels, base.labels,
-                                settings.few_below, settings.many_above)
+        recall = measure_recall(recalls, queries.labels, base.labels)
     return CurvePoint(candidates, recall,
                       total.distance_computations / count,
                       total.nodes_visited / count,

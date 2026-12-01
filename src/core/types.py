@@ -89,7 +89,7 @@ class LabeledVectors:
 
 
 class ClassGroup(Enum):
-    """Size bucket of a class, given by its number of indexed examples."""
+    """Size bucket of a class: the smallest, middle or largest third of the classes."""
 
     FEW = "few"
     MEDIUM = "medium"

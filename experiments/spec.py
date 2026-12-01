@@ -21,16 +21,22 @@ class ExperimentSpec:
     name : str
         Folder name under ``results/``.
     load : Callable[[int], LabeledVectors]
-        Returns the full dataset for a seed. Real datasets ignore the seed.
+        Returns the dataset for a seed. Real datasets ignore the seed. When
+        ``load_queries`` is not given, queries are held out from this data.
     index_config : IndexConfig
         Index settings shared by both algorithms.
     settings : BenchmarkSettings
-        Neighbors, candidate list sizes and class group limits.
+        Neighbors and candidate list sizes.
     ratios : tuple[float | None, ...]
         Imbalance ratios to run by default. ``None`` keeps the dataset as it
         is, for datasets that already have a natural long tail.
     query_fraction : float, default 0.1
-        Fraction of each class held out as queries.
+        Fraction of each class held out as queries. Ignored when
+        ``load_queries`` is given.
+    load_queries : Callable[[int], LabeledVectors] | None, default None
+        Returns a separate query set for a seed, such as an official test
+        split. The long tail is applied only to ``load``, so the queries keep
+        every class at its original size.
     """
 
     name: str
@@ -39,3 +45,4 @@ class ExperimentSpec:
     settings: BenchmarkSettings
     ratios: tuple[float | None, ...]
     query_fraction: float = 0.1
+    load_queries: Callable[[int], LabeledVectors] | None = None

@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import numpy as np
+from numpy import intp
+
 from src.core.types import LabeledVectors
 from src.evaluation.benchmark import Algorithm, run_benchmark
 from src.evaluation.datasets import make_long_tail, split_queries
@@ -26,11 +29,24 @@ def make_algorithms(spec: ExperimentSpec, seed: int) -> list[Algorithm]:
 
 
 def prepare_data(spec: ExperimentSpec, ratio: float | None, seed: int) -> tuple[LabeledVectors, LabeledVectors]:
-    """Load the dataset, apply the long tail and split base from queries."""
+    """Load the dataset, apply the long tail and obtain base and queries.
+
+    Queries come from ``spec.load_queries`` when it is given, and are held
+    out from the base otherwise. A separate query set is not affected by the
+    long tail, and the base is shuffled so that insertion order does not
+    follow the classes.
+    """
     data = spec.load(seed)
     if ratio is not None:
         data = make_long_tail(data, ratio, seed)
-    return split_queries(data, spec.query_fraction, seed)
+    if spec.load_queries is None:
+        return split_queries(data, spec.query_fraction, seed)
+    return _shuffled(data, seed), spec.load_queries(seed)
+
+
+def _shuffled(data: LabeledVectors, seed: int) -> LabeledVectors:
+    order = np.random.default_rng(seed).permutation(len(data)).astype(intp)
+    return data.subset(order)
 
 
 def run_seed(spec: ExperimentSpec, ratio: float | None, seed: int, directory: Path, force: bool = False) -> RunRecord:

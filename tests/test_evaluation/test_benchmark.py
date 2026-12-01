@@ -27,6 +27,14 @@ class ClassicFactory:
         return policy
 
 
+GROUP_OF_CLASS = {0: ClassGroup.FEW, 1: ClassGroup.MEDIUM, 2: ClassGroup.MANY}
+
+
+def imbalanced_split() -> tuple[LabeledVectors, LabeledVectors]:
+    data = make_gaussian_clusters([20, 40, 80], DIMENSION, seed=0)
+    return split_queries(data, 0.1, seed=0)
+
+
 def classic_algorithm(name: str = "classic", seed: int = 0) -> Algorithm:
     return Algorithm(name, ClassicFactory(seed))
 
@@ -56,11 +64,9 @@ def settings_with(candidates: tuple[int, ...]) -> BenchmarkSettings:
     return BenchmarkSettings(neighbors=NEIGHBORS, candidates=candidates)
 
 
-def test_default_settings_ask_for_ten_neighbors_with_the_limits_of_the_plan() -> None:
+def test_default_settings_ask_for_ten_neighbors_and_try_several_candidate_sizes() -> None:
     settings = BenchmarkSettings()
     assert settings.neighbors == 10
-    assert settings.few_below == 20
-    assert settings.many_above == 100
     assert len(settings.candidates) >= 2
     assert min(settings.candidates) >= settings.neighbors
 
@@ -175,20 +181,33 @@ def test_build_stats_are_the_steps_spent_building_the_index() -> None:
 
 
 def test_labeled_data_reports_recall_by_class_group_with_the_number_of_queries() -> None:
-    base, queries = labeled_split()
+    base, queries = imbalanced_split()
     point = run_benchmark([classic_algorithm()], CONFIG, base, queries,
                           settings_with((10,)))[0].curve[0]
-    assert set(point.recall.by_group) == {ClassGroup.MEDIUM}
-    assert point.recall.by_group[ClassGroup.MEDIUM].queries == len(queries)
+    query_labels = queries.require_labels().tolist()
+    assert set(point.recall.by_group) == set(ClassGroup)
+    for label, group in GROUP_OF_CLASS.items():
+        assert point.recall.by_group[group].queries == query_labels.count(
+            label)
 
 
-def test_group_limits_of_the_settings_are_used() -> None:
-    base, queries = labeled_split()
-    settings = BenchmarkSettings(neighbors=NEIGHBORS, candidates=(
-        10,), few_below=100, many_above=200)
-    point = run_benchmark([classic_algorithm()], CONFIG,
-                          base, queries, settings)[0].curve[0]
+def test_the_queries_of_all_groups_add_up_to_the_number_of_queries() -> None:
+    base, queries = imbalanced_split()
+    point = run_benchmark([classic_algorithm()], CONFIG, base, queries,
+                          settings_with((10,)))[0].curve[0]
+    assert sum(group.queries for group in point.recall.by_group.values()) == len(
+        queries)
+
+
+def test_a_query_is_grouped_by_the_rank_of_its_class_in_the_base_and_not_by_the_queries() -> None:
+    base, queries = imbalanced_split()
+    only_rare_class = queries.subset(
+        np.flatnonzero(queries.require_labels() == 0))
+    point = run_benchmark([classic_algorithm()], CONFIG, base, only_rare_class,
+                          settings_with((10,)))[0].curve[0]
     assert set(point.recall.by_group) == {ClassGroup.FEW}
+    assert point.recall.by_group[ClassGroup.FEW].queries == len(
+        only_rare_class)
 
 
 def test_unlabeled_data_reports_only_the_overall_recall() -> None:
@@ -208,14 +227,14 @@ def test_unlabeled_queries_against_a_labeled_base_report_only_the_overall_recall
 
 
 def test_the_label_aware_algorithm_runs_on_labeled_data_and_reports_groups() -> None:
-    base, queries = labeled_split()
+    base, queries = imbalanced_split()
     algorithm = Algorithm(
         "label-aware", lambda: LabelAwarePolicy(growth_factor=8))
     result = run_benchmark([algorithm], CONFIG, base,
                            queries, settings_with((10, 40)))[0]
     assert result.build_stats.distance_computations > 0
-    assert all(
-        ClassGroup.MEDIUM in point.recall.by_group for point in result.curve)
+    assert all(set(point.recall.by_group) == set(ClassGroup)
+               for point in result.curve)
 
 
 def test_the_label_aware_algorithm_fails_on_unlabeled_data() -> None:
