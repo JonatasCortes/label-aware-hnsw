@@ -1,0 +1,121 @@
+"""Saves and loads the raw result of one (ratio, seed) run as JSON.
+
+Keeping raw results on disk allows pooling and reporting again without
+running any index.
+"""
+
+import json
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from src.core.stats import SearchStats
+from src.core.types import ClassGroup, GroupRecall, RecallReport
+from src.evaluation.benchmark import AlgorithmResult, CurvePoint
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """Result of every algorithm for one ratio and one seed.
+
+    Attributes
+    ----------
+    seed : int
+        Seed used for the data and the policies.
+    ratio : float | None
+        Imbalance ratio, or ``None`` for the natural distribution.
+    base_size : int
+        Number of indexed vectors.
+    query_count : int
+        Number of queries.
+    results : tuple[AlgorithmResult, ...]
+        One result per algorithm, baseline first.
+    """
+
+    seed: int
+    ratio: float | None
+    base_size: int
+    query_count: int
+    results: tuple[AlgorithmResult, ...]
+
+
+def ratio_tag(ratio: float | None) -> str:
+    """Return the text that identifies a ratio in file names."""
+    return "natural" if ratio is None else f"{ratio:g}"
+
+
+def run_path(directory: Path, ratio: float | None, seed: int) -> Path:
+    """Return the file that holds the run of a ratio and a seed."""
+    return directory / f"ratio_{ratio_tag(ratio)}_seed_{seed}.json"
+
+
+def save_run(path: Path, record: RunRecord) -> None:
+    """Write a run to ``path``, creating the folder when needed."""
+    payload: dict[str, Any] = {
+        "seed": record.seed,
+        "ratio": record.ratio,
+        "base_size": record.base_size,
+        "query_count": record.query_count,
+        "results": [_result_to_dict(result) for result in record.results],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=1))
+
+
+def load_run(path: Path) -> RunRecord:
+    """Read a run written by ``save_run``."""
+    payload: dict[str, Any] = json.loads(path.read_text())
+    return RunRecord(payload["seed"], payload["ratio"], payload["base_size"],
+                     payload["query_count"],
+                     tuple(_result_from_dict(item) for item in payload["results"]))
+
+
+def load_runs(directory: Path, ratio: float | None, seeds: Sequence[int]) -> list[RunRecord]:
+    """Read the runs of a ratio for the given seeds, in that order."""
+    return [load_run(run_path(directory, ratio, seed)) for seed in seeds]
+
+
+def _result_to_dict(result: AlgorithmResult) -> dict[str, Any]:
+    stats = result.build_stats
+    return {
+        "name": result.name,
+        "build_seconds": result.build_seconds,
+        "build_stats": {
+            "distance_computations": stats.distance_computations,
+            "nodes_visited": stats.nodes_visited,
+            "hops_per_layer": {str(layer): hops
+                               for layer, hops in stats.hops_per_layer.items()},
+        },
+        "curve": [_point_to_dict(point) for point in result.curve],
+    }
+
+
+def _point_to_dict(point: CurvePoint) -> dict[str, Any]:
+    return {
+        "candidates": point.candidates,
+        "overall": point.recall.overall,
+        "by_group": {group.value: {"recall": group_recall.recall,
+                                   "queries": group_recall.queries}
+                     for group, group_recall in point.recall.by_group.items()},
+        "distances": point.mean_distance_computations,
+        "visited": point.mean_nodes_visited,
+        "hops": point.mean_hops,
+    }
+
+
+def _result_from_dict(data: dict[str, Any]) -> AlgorithmResult:
+    saved = data["build_stats"]
+    stats = SearchStats(saved["distance_computations"], saved["nodes_visited"],
+                        Counter({int(layer): hops for layer, hops
+                                 in saved["hops_per_layer"].items()}))
+    curve = tuple(_point_from_dict(item) for item in data["curve"])
+    return AlgorithmResult(data["name"], stats, data["build_seconds"], curve)
+
+
+def _point_from_dict(data: dict[str, Any]) -> CurvePoint:
+    by_group = {ClassGroup(name): GroupRecall(entry["recall"], entry["queries"])
+                for name, entry in data["by_group"].items()}
+    return CurvePoint(data["candidates"], RecallReport(data["overall"], by_group),
+                      data["distances"], data["visited"], data["hops"])
