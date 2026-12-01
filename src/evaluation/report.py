@@ -74,17 +74,25 @@ def format_build_costs(results: Sequence[AlgorithmResult]) -> str:
     Returns
     -------
     str
-        Markdown table with distance computations, seconds, and the
-        difference in distance computations relative to the first result.
+        Markdown table with distance computations, the difference in distance
+        computations relative to the first result (``n/a`` when the first one
+        spent none) and seconds. Without results, only the header is shown.
     """
-    reference = results[0].build_stats.distance_computations
     headers = ["algorithm", "build distances", "vs first", "build seconds"]
+    reference = results[0].build_stats.distance_computations if results else 0
     rows = [[result.name,
              str(result.build_stats.distance_computations),
-             f"{100.0 * (result.build_stats.distance_computations / reference - 1.0):+.1f}%",
+             _relative_change(
+                 result.build_stats.distance_computations, reference),
              f"{result.build_seconds:.2f}"]
             for result in results]
     return _markdown_table(headers, rows)
+
+
+def _relative_change(value: int, reference: int) -> str:
+    if reference == 0:
+        return "n/a"
+    return f"{100.0 * (value / reference - 1.0):+.1f}%"
 
 
 def _selection_label(selection: Selection) -> str:
