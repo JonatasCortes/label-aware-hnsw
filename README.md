@@ -2,15 +2,21 @@
 
 Este projeto testa uma ideia simples: **dá para melhorar um tipo de busca muito usado em IA se ela souber de qual categoria cada item faz parte?**
 
-É um trabalho de curso. O resultado pode ser "não ajuda", e tudo bem: o objetivo é uma comparação justa e que qualquer um consiga repetir.
-
-> **Situação:** o teste sintético e o CIFAR-100 (proporção 1:100) estão prontos. Itens marcados com ⏳ esperam execuções que ainda não terminaram.
+> **Situação:** os três testes (sintético, CIFAR-100 e iNaturalist) foram executados, com 10 rodadas cada.
 
 ## Em uma frase
 
 Comparamos o método clássico de busca (HNSW) com uma versão nova, que garante que **toda categoria, inclusive as raras, tenha representantes nos "andares de cima" do índice**, e medimos se as categorias raras passam a ser encontradas com mais precisão.
 
-## Entendendo o problema (sem pressupor nada)
+## Resposta curta
+
+Depende da base, e as diferenças de acerto são pequenas:
+
+- **Sintético:** as categorias raras ganharam um pouco (+0,40 ponto %), e as demais perderam um pouco.
+- **CIFAR-100 (1:100):** não detectamos diferença no acerto.
+- **iNaturalist:** a versão nova foi pior em todos os grupos (−0,32 ponto % nas raras) e precisou de 7,2% mais trabalho por busca para chegar a 95% de acerto.
+
+## Entendendo o problema
 
 **Busca por semelhança.** Quando você procura "fotos parecidas com esta", o computador transforma cada foto em uma lista de números (o *embedding*). Fotos parecidas viram listas parecidas. Buscar é achar as listas mais próximas da sua.
 
@@ -20,114 +26,129 @@ Comparamos o método clássico de busca (HNSW) com uma versão nova, que garante
 
 **A ideia nova.** Em vez do sorteio, uma regra fixa: o andar mais alto tem exatamente um item de cada categoria, e as categorias que crescem ganham mais representantes nos andares intermediários. Todo o resto (como a busca anda, como as conexões são escolhidas) é o mesmo código nas duas versões. Assim, qualquer diferença vem só dessa regra.
 
-## A hipótese e como decidimos se ela vale
-
-**Hipótese:** dar representantes a todas as categorias melhora a busca nas categorias raras **gastando o mesmo esforço**, sem piorar as frequentes e sem encarecer muito a busca nem a construção do índice.
-
-Os critérios foram definidos **antes** de olhar os resultados:
-
-| O que medimos | Atingido | Não atingido |
-|---|---|---|
-| Acerto nas categorias raras, com o mesmo esforço | pelo menos +3 pontos % | menos de +1 ponto % (no meio: inconclusivo) |
-| Acerto geral | no máximo 1 ponto % abaixo do clássico | mais de 2 pontos % abaixo |
-| Esforço de busca para chegar ao mesmo acerto | no máximo +10% | mais de +25% |
-| Esforço para construir o índice | no máximo +20% | acima disso |
-| Ganho com mais desbalanceamento | não diminui | some nos casos mais desbalanceados |
-| Não ser sorte | teste estatístico com p < 0,05 (exige 6 rodadas ou mais) | diferença dentro do ruído |
-| Base equilibrada | perda menor que 1 ponto % | perda maior |
+**Hipótese:** dar representantes a todas as categorias melhora a busca nas categorias raras com o mesmo esforço, sem piorar as demais nem encarecer muito a busca ou a construção do índice.
 
 ## Palavras que aparecem nos resultados
 
 - **Acerto (recall):** dos 10 vizinhos mais próximos de verdade, quantos a busca encontrou. 0,95 significa 9,5 de 10 em média.
 - **Ponto %:** diferença em pontos percentuais. Passar de 90% para 91% é +1 ponto %.
-- **Esforço (custo):** quantas comparações entre itens a busca faz por consulta. Não depende da velocidade do computador, então vale em qualquer máquina.
+- **Esforço (custo):** quantas comparações entre itens a busca faz por consulta. Não depende da velocidade do computador.
 - **Mesmo esforço:** comparar os dois métodos no mesmo gasto. Comparar na mesma configuração seria injusto, porque cada método gasta um valor diferente.
-- **Rodada (seed):** uma repetição do experimento com outra ordem de inserção e outras categorias raras. Repetir várias vezes mostra se o resultado é consistente ou acaso.
-- **Margem de erro (95%):** a faixa onde a verdadeira média provavelmente está. Se ela cruza o zero, não dá para afirmar que existe ganho.
-- **Teste estatístico (p):** probabilidade de ver uma diferença assim por pura sorte. Abaixo de 0,05, consideramos que não foi sorte.
-- **Raras, intermediárias e frequentes:** as categorias são ordenadas pelo tamanho e divididas em três grupos iguais. A consulta pertence ao grupo da sua categoria.
+- **Rodada (seed):** uma repetição do experimento. Repetir várias vezes mostra se o resultado é consistente ou acaso.
+- **Margem de erro (95%):** a faixa onde a média verdadeira provavelmente está. Se ela cruza o zero, não dá para afirmar que existe diferença.
+- **Teste estatístico (p):** chance de aparecer uma diferença pelo menos desse tamanho se os dois métodos fossem equivalentes. Quanto menor, mais difícil explicar o resultado por sorte. Um p pequeno não quer dizer que a diferença é grande.
+- **Raras, intermediárias e frequentes:** as categorias são ordenadas pelo tamanho e divididas em três grupos. A consulta pertence ao grupo da sua categoria.
 - **Desbalanceamento 1:100:** a maior categoria tem 100 vezes mais itens que a menor.
 
 ## Como o experimento foi feito
 
-- **Dados:** os itens são imagens transformadas em números pelo modelo DINOv2-small (384 números por imagem). O índice nunca vê as imagens.
+- **Dados:**
+  - *Sintético:* pontos gerados artificialmente em 100 categorias (distribuições gaussianas), proporção 1:1000.
+  - *CIFAR-100:* imagens transformadas em 384 números pelo modelo DINOv2-small, com cortes nas proporções 1:1, 1:10 e 1:100.
+  - *iNaturalist 2018:* imagens de 8.142 espécies, transformadas pelo mesmo modelo, com o desbalanceamento natural da base.
 - **Índice:** 16 conexões por item, 200 candidatos na construção.
 - **Consultas:** busca dos 10 vizinhos mais próximos, em seis níveis de esforço (de 10 a 320 candidatos). Cada nível gera um ponto da curva acerto × esforço.
 - **Gabarito:** os vizinhos verdadeiros são calculados por força bruta, uma vez só, e usados pelos dois métodos.
 - **Justiça:** os dois métodos recebem os mesmos dados na mesma ordem.
-- **Resultado por rodada:** diferença média de acerto na faixa de esforço que as duas curvas cobrem. O teste estatístico compara as rodadas em pares.
+- **Resultado por rodada:** diferença média de acerto na faixa de esforço que as duas curvas cobrem. O teste estatístico (Wilcoxon) compara as rodadas em pares.
 
 ## Resultados
 
-Os gráficos abaixo são gerados por `python -m experiments.visualization.plot`. Cada um responde a uma pergunta e todos têm um painel por base de dados. Painéis tracejados com "aguardando execução" são bases ainda não rodadas. Abra os arquivos `.svg` no navegador para ver os detalhes ao passar o mouse.
+Os gráficos são gerados por `python -m experiments.visualization.plot`. Cada um responde a uma pergunta e mostra as três bases lado a lado. Abra os arquivos `.svg` no navegador para ver os detalhes ao passar o mouse.
+
+Nos gráficos 1, 2 e 4, cada base aparece na sua proporção mais desbalanceada: sintético 1:1000, CIFAR-100 1:100 e iNaturalist natural.
 
 ### 1. A versão nova ajuda as classes raras?
 
 ![Ajuda as raras](results/comparacao/1_ajuda_as_raras.svg)
 
-Quanto mais acima da linha de meta (+3), melhor. Se a barra vertical cruza o zero, não dá para afirmar que há ganho.
+Acima de zero, a versão nova achou mais vizinhos corretos nas classes raras. Abaixo de zero, achou menos.
 
 ### 2. Quanto isso custa?
 
 ![Quanto custa](results/comparacao/2_quanto_custa.svg)
 
-Trabalho extra da versão nova na busca e na construção, com os limites fixados antes.
+Trabalho a mais (ou a menos) da versão nova para buscar e para construir o índice.
 
-### 3. O ganho cresce quando o desbalanceamento cresce?
+### 3. O ganho muda quando o desbalanceamento cresce?
 
 ![Efeito do desbalanceamento](results/comparacao/3_efeito_do_desbalanceamento.svg)
 
-Se a ideia funciona, o ponto verde-escuro deve subir da esquerda para a direita. ⏳ Depende das proporções 1:1 e 1:10 do CIFAR-100.
+Só o CIFAR-100 tem mais de uma proporção. O sintético e o iNaturalist mostram um grupo de pontos cada.
 
 ### 4. Havia o que melhorar?
 
 ![Havia o que melhorar](results/comparacao/4_havia_o_que_melhorar.svg)
 
-Mostra quanto as raras ficam atrás das frequentes. Perto de zero significa que o método clássico já vai bem e há pouco a corrigir.
+Quanto as classes raras ficam atrás das frequentes com a busca mais barata.
 
-### 5. Placar final
+### 5. Resumo dos números
 
-![Placar final](results/comparacao/5_placar_final.svg)
+![Resumo dos números](results/comparacao/5_resumo_dos_numeros.svg)
 
-Cada critério da tabela de decisão, base por base: atingido, inconclusivo, não atingido ou aguardando.
+### As três bases lado a lado
 
-### O que já sabemos
+| | Sintético (1:1000) | CIFAR-100 (1:100) | iNaturalist (natural) |
+|---|---|---|---|
+| Itens no índice | 26.694 | 10.899 | 437.513 |
+| Acerto a mais nas raras (ponto %) | +0,40 | −0,03 | −0,32 |
+| Rodadas a favor, nas raras | 10 de 10 | 4 de 10 | 0 de 10 |
+| p, nas raras | 0,002 | 0,193 | 0,002 |
+| Acerto a mais nas intermediárias (ponto %) | −0,13 | 0,00 | −0,25 |
+| Acerto a mais nas frequentes (ponto %) | −0,07 | −0,01 | −0,30 |
+| Acerto a mais em todas as consultas (ponto %) | −0,07 | −0,01 | −0,29 |
+| Trabalho de busca para 95% de acerto, todas | +0,0% | +0,3% | +7,2% |
+| Trabalho de busca para 95% de acerto, raras | −0,6% | +0,9% | +7,2% |
+| Trabalho de construção | −0,3% | −0,9% | +1,1% |
+| Raras atrás das frequentes, HNSW clássico (ponto %)* | 19,9 | 5,4 | 1,0 |
+| Raras atrás das frequentes, versão nova (ponto %)* | 19,2 | 5,5 | 1,0 |
 
-**Sintético** (100 categorias gaussianas, proporção 1:1000). O índice novo tem exatamente um item por categoria no andar mais alto, como planejado. Um resultado preliminar (5 rodadas, antes de redefinirmos os grupos em terços) mostrou ganho pequeno nas raras com pouco esforço (média +0,5 ponto %), que some com esforço maior. ⏳ Falta repetir com a definição final: `python -m experiments.run synthetic --ratio 1000 --seeds 0-9`.
+\* Com o menor esforço testado (10 candidatos).
 
-**CIFAR-100, proporção 1:100, 10 rodadas.**
+### CIFAR-100 em cada proporção
 
-| Critério | Resultado | Situação |
-|---|---|---|
-| Ganho nas raras | −0,03 ponto % | não atingido |
-| Acerto geral | −0,01 ponto % | atingido |
-| Esforço de busca | +0,1% a +0,9% | atingido |
-| Esforço de construção | −0,9% | atingido |
-| Não ser sorte | p = 0,19; positivo em 4 de 10 rodadas | não há efeito a testar |
-| Ganho com desbalanceamento | ⏳ | aguardando |
-| Base equilibrada | ⏳ | aguardando |
+| | 1:1 | 1:10 | 1:100 |
+|---|---|---|---|
+| Acerto a mais em todas as consultas (ponto %) | +0,11 (p = 0,002) | +0,03 (p = 0,037) | −0,01 (p = 0,275) |
+| Acerto a mais nas raras (ponto %) | — | +0,03 (p = 0,131) | −0,03 (p = 0,193) |
+| Trabalho de busca para 95% de acerto, todas | −1,8% | −0,6% | +0,3% |
+| Trabalho de construção | −1,6% | −1,3% | −0,9% |
 
-Em linguagem direta: **a versão nova não ajudou, mas também não atrapalhou.** O método clássico já se saiu muito bem: com o menor esforço testado, ele acerta 87,2% nas raras contra 92,6% nas frequentes, e com esforço um pouco maior a diferença cai abaixo de 1 ponto %. Havia pouco a corrigir. Um ganho aparente de +0,5 ponto % numa única rodada desapareceu ao juntar as dez.
+Em 1:1 todas as categorias têm o mesmo tamanho, então não há categorias raras.
 
-Tabelas completas: [`results/cifar100/default/report_ratio_100.md`](results/cifar100/default/report_ratio_100.md).
+### O que os números mostram
 
-### iNaturalist 2018 (cauda longa natural) ⏳
+**Sintético.** É a única base em que as raras ganharam de forma consistente. O ganho é maior com pouco esforço (até +1,1 ponto %, de 65,5% para 66,6% de acerto) e praticamente some quando o esforço aumenta. Ele vem acompanhado de pequenas perdas nos outros grupos.
 
-8.142 espécies, com tamanhos naturalmente muito desiguais. Para evitar baixar as imagens, extraímos os números de cada uma a partir do arquivo oficial de 127,9 GB e descartamos a imagem, guardando só os números (menos de 1 GB).
+**CIFAR-100.** A pequena vantagem da versão nova aparece na base equilibrada e diminui conforme o desbalanceamento cresce, o contrário do que a hipótese previa. Em 1:100 não detectamos diferença.
+
+**iNaturalist.** A versão nova perdeu nas 10 rodadas, em todos os grupos. A diferença é maior com pouco esforço (nas raras, de 87,0% para 86,1%) e quase desaparece com esforço alto.
+
+**No conjunto,** os resultados não sustentam a hipótese de forma geral. A construção do índice custa quase o mesmo nas duas versões. O ganho nas raras apareceu na base em que elas estavam mais atrás das frequentes (sintético), mas três bases são pouco para afirmar que essa é a causa.
+
+Tabelas completas:
+
+- [Sintético 1:1000](results/synthetic/default/report_ratio_1000.md)
+- CIFAR-100: [1:1](results/cifar100/default/report_ratio_1.md), [1:10](results/cifar100/default/report_ratio_10.md), [1:100](results/cifar100/default/report_ratio_100.md)
+- [iNaturalist](results/inaturalist/default/report_ratio_natural.md)
+
+## Sobre o iNaturalist
+
+São 8.142 espécies, com tamanhos naturalmente muito desiguais. Para evitar baixar as imagens, extraímos os números de cada uma a partir do arquivo oficial de 127,9 GB e descartamos a imagem, guardando só os números (menos de 1 GB).
 
 Diferença em relação ao protocolo oficial: não baixamos as anotações de validação. Separamos 3 imagens por espécie como consultas, com sorteio fixo (mesmo tamanho do oficial, imagens diferentes). Como a base já é desbalanceada naturalmente, não aplicamos corte artificial.
-
-**Pendente:** extração em andamento; depois `python -m experiments.inaturalist.build_npz`, um piloto com `--set species=1000` e pelo menos 6 rodadas na execução completa. Quando as execuções existirem, basta rodar o comando de gráficos de novo e os painéis se preenchem.
 
 ## Limitações
 
 - Medimos o acerto em achar vizinhos próximos, não a acurácia de classificar imagens.
-- O DINOv2 separa bem as classes do CIFAR-100, o que deixa pouco espaço para qualquer melhoria. Bases em que categorias raras se misturam com as frequentes são um teste mais difícil.
+- No sintético, o grupo das raras tem poucas consultas: cerca de 35 por rodada, de um total de 2.949.
+- O DINOv2 pode separar bem as categorias, o que deixaria pouco espaço para melhorar. No CIFAR-100 e no iNaturalist as raras já ficam perto das frequentes.
 - A cauda longa do CIFAR-100 é artificial (corte de imagens). A do iNaturalist é natural.
 - "Rara" é relativo: são o terço de menores categorias de cada base. No CIFAR-100 com proporção 1:10, as raras ainda têm pelo menos 50 imagens.
 - No CIFAR-100, as consultas são as mesmas em todas as rodadas. O que varia é quais categorias ficam raras e a ordem de inserção.
+- Fizemos vários testes estatísticos sem correção para comparações múltiplas. Valores de p próximos de 0,05 pedem cautela.
 - O código é Python puro. O esforço em comparações é a medida confiável; tempos em segundos não são comparáveis com bibliotecas otimizadas, e as contagens absolutas são maiores que em bibliotecas como a hnswlib.
-- A versão nova faz de 2 a 3 passos a menos por consulta com o mesmo número de comparações. É uma observação, ainda sem explicação.
+- Com a mesma configuração, a versão nova dá cerca de 1,5 a 2 passos a menos por consulta. É uma observação, ainda sem explicação.
 
 ## Como reproduzir
 
@@ -137,8 +158,14 @@ pip install -r requirements.txt
 pip install -r requirements-embeddings.txt   # só para extrair embeddings
 pytest
 
+python -m experiments.run synthetic --ratio 1000 --seeds 0-9
+
 python -m experiments.cifar100.extract                          # uma vez
 python -m experiments.run cifar100 --ratio 1 10 100 --seeds 0-9
+
+python -m experiments.inaturalist.build_npz                     # após extrair os embeddings
+python -m experiments.run inaturalist --seeds 0-9
+
 python -m experiments.visualization.plot                        # gera os 5 gráficos
 ```
 

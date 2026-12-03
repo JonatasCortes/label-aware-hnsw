@@ -26,7 +26,7 @@ KNOWN: dict[str, DatasetConfig] = {
     "inaturalist": DatasetConfig("inaturalist", "iNaturalist", (None,)),
     "synthetic": DatasetConfig("synthetic", "Sintético", (1000.0,)),
 }
-DEFAULT = ("cifar100", "inaturalist")
+DEFAULT = ("synthetic", "cifar100", "inaturalist")
 
 
 def main() -> None:

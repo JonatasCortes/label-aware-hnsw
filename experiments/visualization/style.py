@@ -40,14 +40,6 @@ GROUP_NAMES: dict[Selection, str] = {
     ClassGroup.MANY: "Classes frequentes",
 }
 
-VERDICTS: dict[str, tuple[str, str, str]] = {
-    # key: (label, text color, background)
-    "success": ("Atingido", "#1B6B3A", "#DDF3E4"),
-    "inconclusive": ("Inconclusivo", "#8A5A00", "#FFF0CC"),
-    "failure": ("Não atingido", "#9B1C1C", "#FDE0E0"),
-    "pending": ("Aguardando", "#6B7280", "#EEF0F3"),
-}
-
 FONT = ("-apple-system, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', "
         "Arial, sans-serif")
 WAITING_TEXT = "aguardando execução"
@@ -73,16 +65,6 @@ def signed(value: float, decimals: int = 1, unit: str = "") -> str:
 def ratio_label(ratio: float | None) -> str:
     """Label of a ratio: ``1:100`` or ``natural``."""
     return "natural" if ratio is None else f"1:{ratio:g}"
-
-
-def verdict_for(value: float | None, success: Callable[[float], bool],
-                failure: Callable[[float], bool]) -> str:
-    """Pick a verdict key; ``None`` means the data does not exist yet."""
-    if value is None:
-        return "pending"
-    if success(value):
-        return "success"
-    return "failure" if failure(value) else "inconclusive"
 
 
 # ---------------------------------------------------------------- scales
@@ -223,13 +205,6 @@ def y_axis(scale: Scale, ticks: Sequence[float], x0: float, x1: float,
     return body
 
 
-def threshold(scale: Scale, value: float, x0: float, x1: float, color: str,
-              caption: str) -> str:
-    """Dashed horizontal limit with a short caption at the right end."""
-    y = scale(value)
-    return line(x0, y, x1, y, color, 1.5, "6 4") + text(x1, y - 5, caption, "small", "end", color)
-
-
 def dot_with_interval(cx: float, scale: Scale, mean: float, low: float | None,
                       high: float | None, color: str, tooltip: Sequence[str],
                       radius: float = 7) -> str:
@@ -261,13 +236,6 @@ def bar(cx: float, scale: Scale, value: float, width: float, color: str,
              f'width="{width:.1f}" height="{height:.1f}" rx="4" fill="{color}" opacity=".92"/>'
              + whisker)
     return tip(inner, *tooltip)
-
-
-def badge(x: float, y: float, verdict: str, width: float = 108) -> str:
-    """Rounded pill with the verdict (``success``, ``inconclusive``, ...)."""
-    label, color, background = VERDICTS[verdict]
-    return (f'<rect x="{x:.1f}" y="{y - 15:.1f}" width="{width}" height="22" rx="11" fill="{background}"/>'
-            + text(x + width / 2, y, label, "label strong", "middle", color))
 
 
 def legend(x: float, y: float, items: Sequence[tuple[str, str]],
