@@ -116,6 +116,32 @@ Quanto as classes raras ficam atrás das frequentes com a busca mais barata.
 
 Em 1:1 todas as categorias têm o mesmo tamanho, então não há categorias raras.
 
+### Sintético em cada proporção
+
+![Sintético por desbalanceamento](results/comparacao/6_sintetico_por_desbalanceamento.svg)
+
+À esquerda, o acerto a mais de cada faixa de classes em cada proporção. À direita, quanto as classes raras ficam atrás das frequentes. Proporções ainda não rodadas aparecem como "sem dados".
+
+| | 1:1 | 1:10 | 1:100 | 1:1000 |
+|---|---|---|---|---|
+| Itens no índice | ⏳ | ⏳ | ⏳ | ⏳ |
+| Acerto a mais nas raras (ponto %) | — | ⏳ | ⏳ | ⏳ |
+| Acerto a mais nas intermediárias (ponto %) | — | ⏳ | ⏳ | ⏳ |
+| Acerto a mais nas frequentes (ponto %) | — | ⏳ | ⏳ | ⏳ |
+| Acerto a mais em todas as consultas (ponto %) | ⏳ | ⏳ | ⏳ | ⏳ |
+| Rodadas a favor, nas raras | — | ⏳ | ⏳ | ⏳ |
+| p, nas raras | — | ⏳ | ⏳ | ⏳ |
+| p, em todas as consultas | ⏳ | ⏳ | ⏳ | ⏳ |
+| Trabalho de busca para 95% de acerto, todas | ⏳ | ⏳ | ⏳ | ⏳ |
+| Trabalho de busca para 95% de acerto, raras | — | ⏳ | ⏳ | ⏳ |
+| Trabalho de construção | ⏳ | ⏳ | ⏳ | ⏳ |
+| Raras atrás das frequentes, HNSW clássico (ponto %)* | — | ⏳ | ⏳ | ⏳ |
+| Raras atrás das frequentes, versão nova (ponto %)* | — | ⏳ | ⏳ | ⏳ |
+
+\* Com o menor esforço testado (10 candidatos).
+
+Em 1:1 todas as categorias têm o mesmo tamanho, então não há categorias raras e só o acerto geral é comparado.
+
 ### O que os números mostram
 
 **Sintético.** É a única base em que as raras ganharam de forma consistente. O ganho é maior com pouco esforço (até +1,1 ponto %, de 65,5% para 66,6% de acerto) e praticamente some quando o esforço aumenta. Ele vem acompanhado de pequenas perdas nos outros grupos.

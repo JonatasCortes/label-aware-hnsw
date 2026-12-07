@@ -7,8 +7,6 @@ shape ``(dimension,)``.
 
 from typing import NamedTuple
 from dataclasses import dataclass
-from collections.abc import Mapping
-from enum import Enum
 
 from numpy import int64, float32, intp
 from numpy.typing import NDArray
@@ -86,43 +84,3 @@ class LabeledVectors:
         if self.labels is None:
             raise ValueError("this operation requires a labeled dataset.")
         return self.labels
-
-
-class ClassGroup(Enum):
-    """Size bucket of a class: the smallest, middle or largest third of the classes."""
-
-    FEW = "few"
-    MEDIUM = "medium"
-    MANY = "many"
-
-
-@dataclass(frozen=True)
-class GroupRecall:
-    """Mean recall of the queries that belong to one class group.
-
-    Attributes
-    ----------
-    recall : float
-        Mean recall of the queries of the group.
-    queries : int
-        How many queries the mean was computed from.
-    """
-
-    recall: float
-    queries: int
-
-
-@dataclass(frozen=True)
-class RecallReport:
-    """Recall of a whole query set, with the breakdown by class group.
-
-    Attributes
-    ----------
-    overall : float
-        Mean recall of all queries.
-    by_group : Mapping[ClassGroup, GroupRecall]
-        Mean recall of each group that has at least one query.
-    """
-
-    overall: float
-    by_group: Mapping[ClassGroup, GroupRecall]

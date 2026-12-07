@@ -1,4 +1,11 @@
-"""Synthetic Gaussian clusters: fast experiment to validate the pipeline."""
+"""Synthetic Gaussian clusters: a quick smoke test of the whole pipeline.
+
+Small on purpose. It exercises the three kinds of study, the base fractions,
+the sharing of a condition between studies, the several values of ``k``, the
+two worker processes, the storage and the reports, in a few minutes. Run it
+before spending hours on the real datasets. Its numbers say nothing about
+the real data.
+"""
 
 from src.config import IndexConfig
 from src.core.space import Metric
@@ -7,36 +14,36 @@ from src.evaluation.benchmark import BenchmarkSettings
 from src.evaluation.datasets import make_gaussian_clusters
 
 from experiments.spec import ExperimentSpec
+from experiments.studies import (base_size_study, class_count_study,
+                                 imbalance_study)
+
+CLASSES = 60
+PER_CLASS = 500
+DIMENSION = 32
+SEPARATION = 0.7
+TAIL_RATIO = 100.0
+FRACTIONS = (0.1, 0.25, 0.5, 1.0)
 
 
-def build(classes: int = 100, per_class: int = 2000, dimension: int = 32,
-          separation: float = 0.7, max_neighbors: int = 16,
-          construction_candidates: int = 200,
-          query_fraction: float = 0.1) -> ExperimentSpec:
-    """Create the spec. Every argument can be overridden with ``--set``.
+def load_base(seed: int) -> LabeledVectors:
+    return make_gaussian_clusters([PER_CLASS] * CLASSES, DIMENSION, seed,
+                                  SEPARATION)
 
-    Parameters
-    ----------
-    classes : int, default 100
-        Number of classes.
-    per_class : int, default 2000
-        Vectors per class before the long tail is applied.
-    dimension : int, default 32
-        Number of components of each vector.
-    separation : float, default 0.7
-        Spread of the class centers. Lower values overlap the classes more.
-    max_neighbors : int, default 16
-        ``max_neighbors`` of the index, also used as the growth factor.
-    construction_candidates : int, default 200
-        ``construction_candidates`` of the index.
-    query_fraction : float, default 0.1
-        Fraction of each class held out as queries.
-    """
-    def load(seed: int) -> LabeledVectors:
-        return make_gaussian_clusters([per_class] * classes, dimension,
-                                      seed, separation)
 
-    config = IndexConfig(dimension, Metric.COSINE, max_neighbors,
-                         construction_candidates)
-    return ExperimentSpec("synthetic", load, config, BenchmarkSettings(),
-                          ratios=(100.0,), query_fraction=query_fraction)
+SPEC = ExperimentSpec(
+    name="synthetic",
+    load_base=load_base,
+    index=IndexConfig(DIMENSION, Metric.COSINE, max_neighbors=16,
+                      construction_candidates=200),
+    settings=BenchmarkSettings(),
+    seeds=(0, 1),
+    studies=(
+        class_count_study("classes", (10, 30, None), TAIL_RATIO,
+                          checkpoints={None: FRACTIONS}),
+        base_size_study("base_size", None, FRACTIONS, TAIL_RATIO),
+        imbalance_study("imbalance", (1.0, 10.0, TAIL_RATIO),
+                        checkpoints={TAIL_RATIO: FRACTIONS}),
+    ),
+    query_fraction=0.1,
+    workers=2,
+)

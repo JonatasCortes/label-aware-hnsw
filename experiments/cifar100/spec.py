@@ -1,4 +1,14 @@
-"""CIFAR-100 embeddings: long-tailed base and balanced official test queries."""
+"""CIFAR-100 embeddings: balanced classes, long tail made by ``make_long_tail``.
+
+The base is the train split (500 vectors per class). The queries are the
+official test split, 100 per class, so every class weighs the same. The
+classes are balanced, so the tail comes from ``make_long_tail``: a ratio of
+100 leaves classes from 500 down to 5 vectors.
+
+The studies and the seeds are fixed before seeing any result and are not
+changed afterwards. Asking for more classes than the dataset has (100 here,
+as ``None``) is an error caught before anything runs.
+"""
 
 from pathlib import Path
 
@@ -9,37 +19,37 @@ from src.evaluation.benchmark import BenchmarkSettings
 from src.evaluation.datasets import load_npz
 
 from experiments.spec import ExperimentSpec
+from experiments.studies import (base_size_study, class_count_study,
+                                 imbalance_study)
+
+DATA_DIR = Path("data")
+DIMENSION = 384
+TAIL_RATIO = 100.0
+FRACTIONS = (0.1, 0.25, 0.5, 1.0)
 
 
-def build(data_dir: str = "data", dimension: int = 384, max_neighbors: int = 16,
-          construction_candidates: int = 200) -> ExperimentSpec:
-    """Create the spec. Every argument can be overridden with ``--set``.
+def load_base(seed: int) -> LabeledVectors:
+    return load_npz(DATA_DIR / "cifar100_train.npz")
 
-    The base is the train split with the long tail applied, so a ratio of
-    100 leaves classes from 500 down to 5 examples. The queries are the
-    official test split, with 100 per class, so every class weighs the same
-    in the recall.
 
-    Parameters
-    ----------
-    data_dir : str, default "data"
-        Folder with ``cifar100_train.npz`` and ``cifar100_test.npz``.
-    dimension : int, default 384
-        Number of components of each embedding.
-    max_neighbors : int, default 16
-        ``max_neighbors`` of the index, also used as the growth factor.
-    construction_candidates : int, default 200
-        ``construction_candidates`` of the index.
-    """
-    folder = Path(data_dir)
+def load_queries(seed: int) -> LabeledVectors:
+    return load_npz(DATA_DIR / "cifar100_test.npz")
 
-    def load(seed: int) -> LabeledVectors:
-        return load_npz(folder / "cifar100_train.npz")
 
-    def load_queries(seed: int) -> LabeledVectors:
-        return load_npz(folder / "cifar100_test.npz")
-
-    config = IndexConfig(dimension, Metric.COSINE, max_neighbors,
-                         construction_candidates)
-    return ExperimentSpec("cifar100", load, config, BenchmarkSettings(),
-                          ratios=(1.0, 10.0, 100.0), load_queries=load_queries)
+SPEC = ExperimentSpec(
+    name="cifar100",
+    load_base=load_base,
+    index=IndexConfig(DIMENSION, Metric.COSINE, max_neighbors=16,
+                      construction_candidates=200),
+    settings=BenchmarkSettings(),
+    seeds=tuple(range(10)),
+    studies=(
+        class_count_study("classes", (10, 25, 50, None), TAIL_RATIO,
+                          checkpoints={None: FRACTIONS}),
+        base_size_study("base_size", None, FRACTIONS, TAIL_RATIO),
+        imbalance_study("imbalance", (1.0, 10.0, TAIL_RATIO),
+                        checkpoints={TAIL_RATIO: FRACTIONS}),
+    ),
+    load_queries=load_queries,
+    workers=2,
+)

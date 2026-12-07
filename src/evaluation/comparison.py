@@ -1,4 +1,14 @@
-"""Compares two algorithms at equal cost by interpolating their curves."""
+"""Compares two algorithms at equal cost by interpolating their curves.
+
+Any measure, at any ``k``, is compared at the same cost. Only measured values
+are used: there are no target scores, and nothing is extrapolated beyond the
+costs a curve covers.
+
+Two curves may not share any cost, for example when one algorithm always
+spends more than the other, even with the smallest candidate list. That is a
+result, not an error: ``cost_overlap`` returns ``None`` and the comparison
+functions return nothing for it.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,45 +17,47 @@ import numpy as np
 import numpy.typing as npt
 from numpy import float64
 
-from src.core.types import ClassGroup
 from src.evaluation.benchmark import AlgorithmResult, CurvePoint
+from src.evaluation.scores import ClassGroup, MeasureAt
 
 Selection = ClassGroup | None
-Envelope = tuple[npt.NDArray[float64], npt.NDArray[float64]]
+CostScoreCurve = tuple[npt.NDArray[float64], npt.NDArray[float64]]
 
 
 @dataclass(frozen=True)
 class EqualCostRow:
-    """Recall of two algorithms when both spend the same cost.
+    """Score of two algorithms when both spend the same cost.
 
     Attributes
     ----------
     cost : float
         Mean distance computations per query.
     selection : Selection
-        Class group the recall refers to, or ``None`` for overall recall.
-    baseline_recall : float
-        Recall of the baseline algorithm at this cost.
-    challenger_recall : float
-        Recall of the challenger algorithm at this cost.
+        Class group the score refers to, or ``None`` for the overall score.
+    baseline_score : float
+        Score of the baseline algorithm at this cost.
+    challenger_score : float
+        Score of the challenger algorithm at this cost.
     """
 
     cost: float
     selection: Selection
-    baseline_recall: float
-    challenger_recall: float
+    baseline_score: float
+    challenger_score: float
 
     @property
     def gain_points(self) -> float:
-        """Return the challenger recall minus the baseline one, in percentage points."""
-        return 100.0 * (self.challenger_recall - self.baseline_recall)
+        """Return the challenger score minus the baseline one, in percentage points."""
+        return 100.0 * (self.challenger_score - self.baseline_score)
 
 
-def recall_at_cost(curve: Sequence[CurvePoint], cost: float, selection: Selection = None) -> float | None:
-    """Estimate the best recall reachable spending at most ``cost``.
+def quality_at_cost(curve: Sequence[CurvePoint], cost: float, measure: MeasureAt, selection: Selection = None) -> float | None:
+    """Estimate the score reachable spending ``cost``, by linear interpolation.
 
-    The curve is first turned into a non-decreasing one (a larger cost never
-    gives a lower recall), then interpolated linearly between its points.
+    For recall, the curve is first turned into a non-decreasing one (a larger
+    cost never gives a lower recall), so the result is the best recall
+    reachable spending at most ``cost``. The other measures can fluctuate with
+    the cost, so their curve is interpolated as it was measured.
 
     Parameters
     ----------
@@ -53,48 +65,47 @@ def recall_at_cost(curve: Sequence[CurvePoint], cost: float, selection: Selectio
         Points measured with different candidate list sizes.
     cost : float
         Mean distance computations per query.
+    measure : MeasureAt
+        Measure and ``k`` to read.
     selection : Selection, default None
-        Class group to read, or ``None`` for the overall recall.
+        Class group to read, or ``None`` for the overall score.
 
     Returns
     -------
     float | None
-        Interpolated recall, or ``None`` when ``cost`` is outside the measured
-        range or the group has no queries. Nothing is extrapolated.
+        Interpolated score, or ``None`` when ``cost`` is outside the measured
+        range, the group has no queries or the measure was not computed.
+        Nothing is extrapolated.
     """
-    costs, recalls = _envelope(curve, selection)
+    costs, scores = _cost_and_scores(curve, measure, selection)
     if len(costs) == 0 or not costs[0] <= cost <= costs[-1]:
         return None
-    return float(np.interp(cost, costs, recalls))
+    return float(np.interp(cost, costs, scores))
 
 
-def cost_at_recall(curve: Sequence[CurvePoint], target: float, selection: Selection = None) -> float | None:
-    """Estimate the smallest cost that reaches a target recall.
+def cost_overlap(baseline: AlgorithmResult, challenger: AlgorithmResult) -> tuple[float, float] | None:
+    """Return the range of costs that both curves cover.
 
     Parameters
     ----------
-    curve : Sequence[CurvePoint]
-        Points measured with different candidate list sizes.
-    target : float
-        Recall to reach.
-    selection : Selection, default None
-        Class group to read, or ``None`` for the overall recall.
+    baseline : AlgorithmResult
+        Reference algorithm.
+    challenger : AlgorithmResult
+        Algorithm being evaluated.
 
     Returns
     -------
-    float | None
-        Mean distance computations per query, or ``None`` when the curve
-        never reaches ``target`` or the group has no queries.
+    tuple[float, float] | None
+        The largest of the minimum costs and the smallest of the maximum
+        costs, or ``None`` when they do not span more than a single cost.
+        ``None`` means one algorithm always spends more than the other, so
+        there is no equal-cost comparison to make.
     """
-    costs, recalls = _envelope(curve, selection)
-    if len(costs) == 0 or not recalls[0] <= target <= recalls[-1]:
-        return None
-    index = int(np.searchsorted(recalls, target, side="left"))
-    if index == 0:
-        return float(costs[0])
-    fraction = (target - recalls[index - 1]) / \
-        (recalls[index] - recalls[index - 1])
-    return float(costs[index - 1] + fraction * (costs[index] - costs[index - 1]))
+    base_low, base_high = _cost_span(baseline)
+    challenger_low, challenger_high = _cost_span(challenger)
+    low = max(base_low, challenger_low)
+    high = min(base_high, challenger_high)
+    return (low, high) if low < high else None
 
 
 def shared_costs(baseline: AlgorithmResult, challenger: AlgorithmResult, count: int = 8) -> list[float]:
@@ -113,19 +124,19 @@ def shared_costs(baseline: AlgorithmResult, challenger: AlgorithmResult, count: 
     -------
     list[float]
         Costs between the largest of the minimum costs and the smallest of
-        the maximum costs.
+        the maximum costs, see ``cost_overlap``. Empty when the curves do not
+        overlap.
     """
     if count < 2:
         raise ValueError("count must be at least 2.")
-    low = max(_cost_span(baseline)[0], _cost_span(challenger)[0])
-    high = min(_cost_span(baseline)[1], _cost_span(challenger)[1])
-    if low >= high:
-        raise ValueError("the curves do not overlap in cost.")
-    return [float(cost) for cost in np.geomspace(low, high, count)]
+    overlap = cost_overlap(baseline, challenger)
+    if overlap is None:
+        return []
+    return [float(cost) for cost in np.geomspace(overlap[0], overlap[1], count)]
 
 
-def compare_at_equal_cost(baseline: AlgorithmResult, challenger: AlgorithmResult, costs: Sequence[float], selections: Sequence[Selection]) -> list[EqualCostRow]:
-    """Compare recall at the same costs, overall and by class group.
+def compare_at_equal_cost(baseline: AlgorithmResult, challenger: AlgorithmResult, measure: MeasureAt, costs: Sequence[float], selections: Sequence[Selection]) -> list[EqualCostRow]:
+    """Compare one measure at the same costs, overall and by class group.
 
     Rows are skipped when either algorithm has no value for that cost and
     selection, so the table never mixes measured and missing data.
@@ -136,54 +147,30 @@ def compare_at_equal_cost(baseline: AlgorithmResult, challenger: AlgorithmResult
         Reference algorithm.
     challenger : AlgorithmResult
         Algorithm being evaluated.
+    measure : MeasureAt
+        Measure and ``k`` to compare.
     costs : Sequence[float]
         Costs to compare at, see ``shared_costs``.
     selections : Sequence[Selection]
-        Overall recall (``None``) and/or class groups to compare.
+        Overall score (``None``) and/or class groups to compare.
 
     Returns
     -------
     list[EqualCostRow]
-        One row per selection and cost, in that order.
+        One row per selection and cost, in that order. Empty when ``costs``
+        is empty.
     """
     rows: list[EqualCostRow] = []
     for selection in selections:
         for cost in costs:
-            base_recall = recall_at_cost(baseline.curve, cost, selection)
-            challenger_recall = recall_at_cost(
-                challenger.curve, cost, selection)
-            if base_recall is not None and challenger_recall is not None:
+            baseline_score = quality_at_cost(
+                baseline.curve, cost, measure, selection)
+            challenger_score = quality_at_cost(
+                challenger.curve, cost, measure, selection)
+            if baseline_score is not None and challenger_score is not None:
                 rows.append(EqualCostRow(cost, selection,
-                            base_recall, challenger_recall))
+                            baseline_score, challenger_score))
     return rows
-
-
-def cost_overhead_at_recall(baseline: AlgorithmResult, challenger: AlgorithmResult, target: float, selection: Selection = None) -> float | None:
-    """Return how much more the challenger spends to reach the same recall.
-
-    Parameters
-    ----------
-    baseline : AlgorithmResult
-        Reference algorithm.
-    challenger : AlgorithmResult
-        Algorithm being evaluated.
-    target : float
-        Recall both algorithms must reach.
-    selection : Selection, default None
-        Class group to read, or ``None`` for the overall recall.
-
-    Returns
-    -------
-    float | None
-        Challenger cost divided by baseline cost, minus 1. ``0.10`` means
-        10% more distance computations. ``None`` when either curve does not
-        reach ``target``.
-    """
-    base_cost = cost_at_recall(baseline.curve, target, selection)
-    challenger_cost = cost_at_recall(challenger.curve, target, selection)
-    if base_cost is None or challenger_cost is None:
-        return None
-    return challenger_cost / base_cost - 1.0
 
 
 def _cost_span(result: AlgorithmResult) -> tuple[float, float]:
@@ -191,18 +178,17 @@ def _cost_span(result: AlgorithmResult) -> tuple[float, float]:
     return min(costs), max(costs)
 
 
-def _recall_of(point: CurvePoint, selection: Selection) -> float | None:
-    if selection is None:
-        return point.recall.overall
-    group = point.recall.by_group.get(selection)
-    return None if group is None else group.recall
+def _score_of(point: CurvePoint, measure: MeasureAt, selection: Selection) -> float | None:
+    summary = point.quality.get(measure)
+    return None if summary is None else summary.score_of(selection)
 
 
-def _envelope(curve: Sequence[CurvePoint], selection: Selection) -> Envelope:
-    pairs = sorted((point.mean_distance_computations, recall)
+def _cost_and_scores(curve: Sequence[CurvePoint], measure: MeasureAt, selection: Selection) -> CostScoreCurve:
+    pairs = sorted((point.mean_distance_computations, score)
                    for point in curve
-                   if (recall := _recall_of(point, selection)) is not None)
+                   if (score := _score_of(point, measure, selection)) is not None)
     costs = np.array([cost for cost, _ in pairs], dtype=float64)
-    recalls = np.maximum.accumulate(
-        np.array([recall for _, recall in pairs], dtype=float64))
-    return costs, recalls
+    scores = np.array([score for _, score in pairs], dtype=float64)
+    if measure.measure.grows_with_cost:
+        scores = np.maximum.accumulate(scores)
+    return costs, scores

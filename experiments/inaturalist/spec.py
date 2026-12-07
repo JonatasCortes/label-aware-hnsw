@@ -1,14 +1,20 @@
 """iNaturalist 2018 embeddings: natural long tail, held-out species queries.
 
-The base keeps the natural class sizes (no artificial long tail), so run it
-with ``--ratio natural``. Seeds only change the insertion order and the
-classic policy. Queries are 3 images per species held out by ``build_npz``.
+The class sizes are the natural ones (no ``make_long_tail``): the median is
+25 vectors, 75% of the species have at most 33 and the largest has about
+1000. The queries are the 3 images per species held out by ``build_npz``.
+
+The class count study draws species with ``select_classes``, which spans the
+whole range of class sizes, and keeps every vector of the drawn species. The
+base grows with the number of classes, so the mean class size stays near 54
+and what varies is the number of classes. The base size study uses 1000
+classes, the same condition as the class study, so it costs no extra run.
+
+The studies and the seeds are fixed before seeing any result and are not
+changed afterwards.
 """
 
 from pathlib import Path
-
-import numpy as np
-from numpy import intp
 
 from src.config import IndexConfig
 from src.core.space import Metric
@@ -17,51 +23,34 @@ from src.evaluation.benchmark import BenchmarkSettings
 from src.evaluation.datasets import load_npz
 
 from experiments.spec import ExperimentSpec
+from experiments.studies import base_size_study, class_count_study
+
+DATA_DIR = Path("data")
+DIMENSION = 384
+FRACTIONS = (0.1, 0.25, 0.5, 1.0)
+BASE_SIZE_CLASSES = 1000
 
 
-def build(data_dir: str = "data", dimension: int = 384, max_neighbors: int = 16,
-          construction_candidates: int = 200,
-          species: int | None = None) -> ExperimentSpec:
-    """Create the spec. Every argument can be overridden with ``--set``.
+def load_base(seed: int) -> LabeledVectors:
+    return load_npz(DATA_DIR / "inaturalist_train.npz")
 
-    Parameters
-    ----------
-    data_dir : str, default "data"
-        Folder with ``inaturalist_train.npz`` and ``inaturalist_val.npz``.
-    dimension : int, default 384
-        Number of components of each embedding.
-    max_neighbors : int, default 16
-        ``max_neighbors`` of the index, also used as the growth factor.
-    construction_candidates : int, default 200
-        ``construction_candidates`` of the index.
-    species : int | None, default None
-        Pilot mode: keep only this many randomly drawn species (the same
-        ones in the base and in the queries), each with its natural size.
-        The draw is fixed, so every seed uses the same species.
-    """
-    folder = Path(data_dir)
 
-    def chosen_species(labels: np.ndarray) -> np.ndarray:
-        every = np.unique(labels)
-        if species is None or species >= len(every):
-            return every
-        return np.random.default_rng(0).choice(every, size=species, replace=False)
+def load_queries(seed: int) -> LabeledVectors:
+    return load_npz(DATA_DIR / "inaturalist_val.npz")
 
-    def restrict(data: LabeledVectors) -> LabeledVectors:
-        if species is None:
-            return data
-        labels = data.require_labels()
-        keep = np.flatnonzero(np.isin(labels, chosen_species(
-            load_npz(folder / "inaturalist_train.npz").require_labels())))
-        return data.subset(keep.astype(intp))
 
-    def load(seed: int) -> LabeledVectors:
-        return restrict(load_npz(folder / "inaturalist_train.npz"))
-
-    def load_queries(seed: int) -> LabeledVectors:
-        return restrict(load_npz(folder / "inaturalist_val.npz"))
-
-    config = IndexConfig(dimension, Metric.COSINE, max_neighbors,
-                         construction_candidates)
-    return ExperimentSpec("inaturalist", load, config, BenchmarkSettings(),
-                          ratios=(None,), load_queries=load_queries)
+SPEC = ExperimentSpec(
+    name="inaturalist",
+    load_base=load_base,
+    index=IndexConfig(DIMENSION, Metric.COSINE, max_neighbors=16,
+                      construction_candidates=200),
+    settings=BenchmarkSettings(),
+    seeds=tuple(range(10)),
+    studies=(
+        class_count_study("classes", (30, 100, 300, 1000, 3000, None),
+                          checkpoints={BASE_SIZE_CLASSES: FRACTIONS}),
+        base_size_study("base_size", BASE_SIZE_CLASSES, FRACTIONS),
+    ),
+    load_queries=load_queries,
+    workers=2,
+)

@@ -1,4 +1,4 @@
-"""Generic labeled vector datasets and controlled class imbalance."""
+"""Generic labeled vector datasets, controlled class imbalance and class sampling."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -149,3 +149,60 @@ def _group_by_class(labels: Labels) -> list[IndexArray]:
     order = np.argsort(labels, kind="stable")
     boundaries = np.flatnonzero(np.diff(labels[order])) + 1
     return np.split(order, boundaries)
+
+
+def select_classes(labels: Labels, count: int, seed: int) -> Labels:
+    """Draw classes so that the sample keeps the shape of the class sizes.
+
+    Classes are ranked by size and cut into ``count`` strata with the same
+    number of classes, and one class is drawn from each stratum. The sample
+    therefore spans the whole size distribution, from the rarest to the most
+    common classes, whatever the seed and the number of classes. When all
+    classes have the same size, ties are broken at random and this is a plain
+    uniform draw.
+
+    The draw depends only on ``labels``, ``count`` and ``seed``.
+
+    Parameters
+    ----------
+    labels : Labels
+        Class of every vector of the dataset.
+    count : int
+        Number of classes to draw, between 1 and the number of classes.
+    seed : int
+        Seed of the random generator.
+
+    Returns
+    -------
+    Labels
+        The drawn classes, in increasing order.
+    """
+    classes, sizes = np.unique(labels, return_counts=True)
+    if not 1 <= count <= len(classes):
+        raise ValueError(
+            f"{count} classes were requested but the dataset has {len(classes)}.")
+    generator = np.random.default_rng(seed)
+    ranking = np.lexsort((generator.random(len(classes)), sizes))
+    strata = np.array_split(classes[ranking], count)
+    drawn = [generator.choice(stratum) for stratum in strata]
+    return np.sort(np.asarray(drawn, dtype=int64))
+
+
+def keep_classes(data: LabeledVectors, classes: Labels) -> LabeledVectors:
+    """Keep every vector that belongs to one of the given classes.
+
+    Parameters
+    ----------
+    data : LabeledVectors
+        Labeled dataset.
+    classes : Labels
+        Classes to keep. Classes without vectors in ``data`` are ignored, so
+        the same classes can filter both a base and a separate query set.
+
+    Returns
+    -------
+    LabeledVectors
+        The selected vectors, in their original order.
+    """
+    positions = np.flatnonzero(np.isin(data.require_labels(), classes))
+    return data.subset(positions)
