@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from src.config import IndexConfig, SearchConfig
 from src.core.graph import LayeredGraph
 from src.core.insertion import NodeInserter
+from src.core.policy import LabelAwarePolicy
 from src.core.search import LayerSearcher
 from src.core.space import Space
 from src.core.stats import SearchStats
 from src.core.types import Candidate, FloatArray, Labels, NodeId
-from src.policies.base import LevelPolicy
 
 
 @dataclass(frozen=True)
@@ -38,9 +38,9 @@ class QueryResult:
 class HnswIndex:
     """Approximate nearest neighbor index built on a layered graph.
 
-    The index is the same for every algorithm: what changes is the level
-    policy received at creation. Vectors can be added at any time, in any
-    number of batches.
+    The layers are drawn by a ``LabelAwarePolicy``. With ``alpha = 0`` the
+    policy is the original HNSW, so one index covers every algorithm
+    compared. Vectors can be added at any time, in any number of batches.
 
     Each ``add`` and each ``query`` starts counting steps from zero, so the
     stats of one operation never mix with another. Because the counters are
@@ -50,13 +50,11 @@ class HnswIndex:
     ----------
     config : IndexConfig
         Build settings.
-    policy : LevelPolicy
+    policy : LabelAwarePolicy
         Rule that decides the top layer of each node.
     """
 
-    def __init__(self, config: IndexConfig, policy: LevelPolicy) -> None:
-        self.__config = config
-        self.__requires_labels = policy.requires_labels
+    def __init__(self, config: IndexConfig, policy: LabelAwarePolicy) -> None:
         self.__space = Space(config.dimension, config.metric)
         self.__graph = LayeredGraph()
         self.__inserter = NodeInserter(config, self.__graph,
@@ -77,33 +75,28 @@ class HnswIndex:
         return tuple(self.__graph.layer_size(layer_id)
                      for layer_id in range(self.__graph.top_layer + 1))
 
-    def add(self, vectors: FloatArray, labels: Labels | None = None) -> range:
+    def add(self, vectors: FloatArray, labels: Labels) -> range:
         """Insert vectors into the index, one node at a time.
 
         Parameters
         ----------
         vectors : FloatArray
             Matrix of shape ``(n_vectors, dimension)``.
-        labels : Labels | None, default None
-            Class of each vector. Required by label-aware policies and
-            ignored by the classic one.
+        labels : Labels
+            Class of each vector, shape ``(n_vectors,)``.
 
         Returns
         -------
         range
             Ids assigned to the vectors, in the same order as the rows.
         """
-        if labels is not None and len(labels) != len(vectors):
+        if len(labels) != len(vectors):
             raise ValueError("labels and vectors must have the same length.")
-
-        if self.__requires_labels and labels is None:
-            raise ValueError("this policy requires a label for each vector.")
 
         self.__space.stats.reset()
         node_ids = self.__space.add(vectors)
         for position, node_id in enumerate(node_ids):
-            label = None if labels is None else int(labels[position])
-            self.__inserter.insert(node_id, label)
+            self.__inserter.insert(node_id, int(labels[position]))
         self.__build_stats = self.__build_stats + self.__space.stats
         return node_ids
 
