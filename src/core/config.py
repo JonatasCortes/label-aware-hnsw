@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from src.core.space import Metric
+from src.core._distance import Metric
 
 
 @dataclass(frozen=True)

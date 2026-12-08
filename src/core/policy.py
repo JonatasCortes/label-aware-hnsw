@@ -1,10 +1,21 @@
-"""Level policy of the HNSW: layers drawn from an exponential law, adjusted by class size."""
+"""Label-aware level policy: the top layer of each node, drawn from an exponential law adjusted by class frequency."""
 
 import math
 
 import numpy as np
+from numpy import float64, int32, int64
+from numpy.typing import NDArray
 
-from src.core.types import ClassLabel, LayerId
+from src.core._jit import kernel
+from src.core.results import MAX_LAYERS
+from src.core.types import ClassLabel, CountArray, IdArray, Labels
+
+INITIAL_CLASSES = 64
+
+_TotalsArray = NDArray[float64]
+_INSERTED = 0
+_POWER_SUM = 1
+_TOTALS_SIZE = 2
 
 
 class LabelAwarePolicy:
@@ -56,7 +67,9 @@ class LabelAwarePolicy:
 
     ``n``, ``N`` and ``S`` count the nodes inserted so far, the new node
     included, so the result depends on the insertion order. Nodes already
-    inserted never change layer.
+    inserted never change layer. The counts are kept across calls, so
+    drawing the layers of a base in several batches gives the same layers as
+    drawing them in one.
     """
 
     def __init__(self, max_neighbors: int, alpha: float, seed: int = 0) -> None:
@@ -67,40 +80,104 @@ class LabelAwarePolicy:
         self.__alpha = alpha
         self.__level_multiplier = 1.0 / math.log(max_neighbors)
         self.__generator = np.random.default_rng(seed)
-        self.__class_counts: dict[ClassLabel, int] = {}
-        self.__inserted_nodes = 0
-        self.__size_power_sum = 0.0
+        self.__class_indices: dict[ClassLabel, int] = {}
+        self.__class_counts: CountArray = np.zeros(
+            INITIAL_CLASSES, dtype=int64)
+        self.__totals: _TotalsArray = np.zeros(_TOTALS_SIZE, dtype=float64)
 
-    def assign_top_layer(self, label: ClassLabel) -> LayerId:
-        """Draw the top layer of a node that is about to be inserted.
+    def assign_top_layers(self, labels: Labels) -> IdArray:
+        """Draw the top layer of nodes that are about to be inserted.
 
         Parameters
         ----------
-        label : ClassLabel
-            Class of the node.
+        labels : Labels
+            Class of each node, in the order they will be inserted.
 
         Returns
         -------
-        LayerId
-            Highest layer the node will be present in.
+        IdArray
+            Highest layer each node will be present in, aligned with
+            ``labels``.
+
+        Raises
+        ------
+        ValueError
+            When a drawn layer reaches ``MAX_LAYERS``.
         """
-        log_boost = self.__register_and_log_boost(label)
-        uniform_sample = 1.0 - float(self.__generator.random())
-        height = (-math.log(uniform_sample) + log_boost) * \
-            self.__level_multiplier
-        return max(0, math.floor(height))
+        uniform_samples = self.__generator.random(len(labels))
+        class_indices = self.__dense_indices(labels)
+        layers: IdArray = np.empty(len(labels), dtype=int32)
+        _draw_layers(self.__class_counts, class_indices, uniform_samples,
+                    self.__totals, self.__alpha, self.__level_multiplier,
+                    layers)
+        if len(layers) > 0 and int(layers.max()) >= MAX_LAYERS:
+            raise ValueError(f"a node reached layer {int(layers.max())}, "
+                             f"but the limit is {MAX_LAYERS - 1}.")
+        return layers
 
-    def __register_and_log_boost(self, label: ClassLabel) -> float:
-        previous_count = self.__class_counts.get(label, 0)
+    def __dense_indices(self, labels: Labels) -> IdArray:
+        distinct, inverse = np.unique(labels, return_inverse=True)
+        distinct_indices = np.array(
+            [self.__class_indices.setdefault(int(label),
+                                             len(self.__class_indices))
+             for label in distinct], dtype=int32)
+        self.__ensure_class_capacity(len(self.__class_indices))
+        return distinct_indices[inverse]
+
+    def __ensure_class_capacity(self, classes: int) -> None:
+        current = len(self.__class_counts)
+        if classes <= current:
+            return
+        grown: CountArray = np.zeros(max(classes, 2 * current), dtype=int64)
+        grown[:current] = self.__class_counts
+        self.__class_counts = grown
+
+
+@kernel
+def _draw_layers(class_counts: CountArray, class_indices: IdArray, uniform_samples: _TotalsArray, totals: _TotalsArray, alpha: float, level_multiplier: float, layers: IdArray) -> None:
+    """Draw the top layer of each node of a batch, updating the class counts.
+
+    For the node at each position, in order: its class count, the number of
+    inserted nodes and the sum ``S`` are updated first, so the node counts
+    itself. Then ``q = (t / S) * n ** -alpha`` and the layer is
+    ``max(0, floor((-ln(1 - U) + ln q) * level_multiplier))``.
+
+    Parameters
+    ----------
+    class_counts : CountArray
+        Nodes of each class inserted so far, indexed by dense class index.
+        Updated in place.
+    class_indices : IdArray
+        Dense class index of each node of the batch, in insertion order.
+    uniform_samples : _TotalsArray
+        Random number ``U`` of each node, in ``[0, 1)``.
+    totals : _TotalsArray
+        Two numbers updated in place: the nodes inserted so far ``t``, at
+        ``_INSERTED``, and ``S``, the sum of the class counts raised to
+        ``1 - alpha``, at ``_POWER_SUM``.
+    alpha : float
+        Strength of the class adjustment, between 0 and 1.
+    level_multiplier : float
+        ``1 / ln(max_neighbors)``.
+    layers : IdArray
+        Output array that receives the top layer of each node.
+    """
+    exponent = 1.0 - alpha
+    for position in range(len(class_indices)):
+        class_index = class_indices[position]
+        previous_count = int(class_counts[class_index])
         current_count = previous_count + 1
-        self.__class_counts[label] = current_count
-        self.__inserted_nodes += 1
-        self.__size_power_sum += (self.__size_power(current_count)
-                                  - self.__size_power(previous_count))
-        return (math.log(self.__inserted_nodes)
-                - math.log(self.__size_power_sum)
-                - self.__alpha * math.log(current_count))
+        class_counts[class_index] = current_count
 
-    def __size_power(self, count: int) -> float:
-        size_power = float(count) ** (1.0 - self.__alpha) if count > 0 else 0.0
-        return size_power
+        previous_power = 0.0
+        if previous_count > 0:
+            previous_power = float(previous_count) ** exponent
+        totals[_INSERTED] += 1.0
+        totals[_POWER_SUM] += float(current_count) ** exponent - previous_power
+
+        log_boost = (math.log(totals[_INSERTED])
+                     - math.log(totals[_POWER_SUM])
+                     - alpha * math.log(float(current_count)))
+        height = ((-math.log(1.0 - uniform_samples[position]) + log_boost)
+                  * level_multiplier)
+        layers[position] = max(0, int(math.floor(height)))
