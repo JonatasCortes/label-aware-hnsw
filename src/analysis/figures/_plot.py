@@ -2,18 +2,25 @@
 
 Colours follow the job they do. ``alpha`` is ordinal, so its values take
 steps of one blue ramp, with ``alpha = 0`` (HNSW, the reference) in neutral
-grey; the controls are grey and black dashed lines; differences use a
-blue (gain) to red (loss) diverging map with a grey midpoint; unordered
-categories (insertion orders, aggregates) take the first categorical hues
-in a fixed order. Values computed from fewer than 30 queries in a build are
-drawn faded (PLANNING.md §7.4).
+grey; class-size groups, also ordinal, take steps of one orange ramp; the
+controls are grey and black dashed lines; differences use a blue (gain) to
+red (loss) diverging map with a grey midpoint; unordered categories
+(insertion orders, aggregates) take the first three categorical hues in a
+fixed order. Values computed from fewer than 30 queries in a build are drawn
+faded (PLANNING.md §7.4).
+
+Every figure has a title and a line saying how to read it; legends sit
+outside the plotting area so they never hide data; logarithmic axes are
+labelled with plain numbers (1, 2, 5, 10, 20, ...), never powers of ten.
 """
 
 # Matplotlib's annotations leave parts of the ``Axes`` methods unknown; that
 # rule alone is relaxed in the figure modules, the only boundary with it.
 # pyright: reportUnknownMemberType=false
 
-from collections.abc import Iterable, Sequence
+import math
+import textwrap
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +33,8 @@ import numpy as np  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.ticker import LogFormatterSciNotation, MaxNLocator, NullFormatter  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
+from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter  # noqa: E402
 from numpy import float64  # noqa: E402
 from numpy.typing import NDArray  # noqa: E402
 
@@ -43,6 +51,7 @@ GRID = "#e6e6e6"
 REFERENCE = "#8c8c8c"
 CATEGORICAL = ("#257de0", "#f47230", "#00b894")
 _ALPHA_STEPS = {0.25: "#84b9f3", 0.5: "#338ced", 0.75: "#1b64be", 1.0: "#0e3d7e"}
+SIZE_STEPS = ("#f29052", "#e0641f", "#a9480f", "#6b2c07")
 DIVERGING = LinearSegmentedColormap.from_list("loss_gain", ["#ec4647", "#efefef", "#257de0"])
 FADED = 0.3
 CONTROLS = {"no_hierarchy": ("no hierarchy", REFERENCE, ":"), "best_entry": ("best entry", TEXT, "--")}
@@ -53,6 +62,7 @@ plt.rcParams.update({
     "ytick.color": TEXT_SECONDARY, "axes.spines.top": False, "axes.spines.right": False,
     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "lines.linewidth": 1.6,
     "lines.markersize": 4, "legend.frameon": False, "figure.dpi": 150, "savefig.bbox": "tight",
+    "figure.constrained_layout.use": True,
 })
 
 
@@ -75,10 +85,11 @@ def panels(rows: int, columns: int, width: float = 3.0, height: float = 2.4) -> 
     return figure, axes
 
 
-def save(figure: Figure, context: Context, name: str, title: str) -> list[Path]:
-    """Title the figure, write it in the configured format, and close it."""
-    figure.suptitle(title, color=TEXT, fontsize=10, x=0.01, ha="left")
-    figure.tight_layout()
+def save(figure: Figure, context: Context, name: str, title: str, how_to_read: str = "") -> list[Path]:
+    """Title the figure, add the line saying how to read it, write it in the configured format, and close it."""
+    width = figure.get_size_inches()[0]
+    lines = [title, *textwrap.wrap(how_to_read, width=max(60, int(width * 15)))]
+    figure.suptitle("\n".join(lines), color=TEXT, fontsize=8.5, x=0.01, ha="left", linespacing=1.45)
     path = context.output("figures", name, context.settings.image_format)
     figure.savefig(path)
     plt.close(figure)
@@ -145,16 +156,77 @@ def errorbar(axes: Axes, x: NDArray[Any] | Sequence[float], points: list[tuple[f
                   markeredgecolor="white", markeredgewidth=0.8)
 
 
-def log_scale(axes: Axes, x: bool = True, y: bool = False) -> None:
-    """Logarithmic axes with labels only at powers of ten."""
-    if x:
-        axes.set_xscale("log")
-    if y:
-        axes.set_yscale("log")
-    for wanted, axis in ((x, axes.xaxis), (y, axes.yaxis)):
-        if wanted:
-            axis.set_major_formatter(LogFormatterSciNotation(labelOnlyBase=True))
-            axis.set_minor_formatter(NullFormatter())
+def plain_number(value: float, percent: bool = False) -> str:
+    """A tick label without powers of ten: 0.5, 2, 1,000, or 0.5% and 20% for fractions."""
+    if percent:
+        value *= 100
+    text = f"{value:,.0f}" if value >= 1 else f"{value:.3g}"
+    return text + ("%" if percent else "")
+
+
+def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = False) -> None:
+    """Logarithmic axes labelled in plain numbers, as densely as the range allows.
+
+    Call after plotting: ticks sit at 1, 2 and 5 times each power of ten over
+    a short range, at 1 and 3 over a few powers of ten, at powers of ten
+    beyond that.
+    """
+    limits = axes.dataLim
+    for wanted, axis, percent, (low, high) in (
+            (x, axes.xaxis, False, (float(limits.x0), float(limits.x1))),
+            (y, axes.yaxis, percent_y, (float(limits.y0), float(limits.y1)))):
+        if not wanted:
+            continue
+        if axis is axes.xaxis:
+            axes.set_xscale("log")
+        else:
+            axes.set_yscale("log")
+        decades = math.log10(high / low) if low > 0 and high > low else 1.0
+        subs = (1.0, 2.0, 5.0) if decades <= 1.5 else (1.0, 3.0) if decades <= 3.5 else (1.0,)
+        axis.set_major_locator(LogLocator(base=10, subs=subs))
+        axis.set_major_formatter(FuncFormatter(_plain_formatter(percent)))
+        axis.set_minor_formatter(NullFormatter())
+
+
+def percent_axis(axes: Axes, signed: bool = False) -> None:
+    """Label the y axis of fractions as percentages (with a sign for changes)."""
+    form = "{:+.0f}%" if signed else "{:.0f}%"
+
+    def label(value: float, _: object) -> str:
+        return form.format(value * 100)
+
+    axes.yaxis.set_major_formatter(FuncFormatter(label))
+
+
+def _plain_formatter(percent: bool) -> Callable[[float, object], str]:
+    def label(value: float, _: object) -> str:
+        return plain_number(value, percent)
+
+    return label
+
+
+def legend_outside(axes: Axes, title: str | None = None, handles: Sequence[Any] | None = None) -> None:
+    """The legend of a panel, placed to its right, outside the plotting area, so it never hides data."""
+    if handles is None:
+        found, labels = axes.get_legend_handles_labels()
+        if not found:
+            return
+        axes.legend(found, labels, loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
+                    title=title, alignment="left", title_fontsize=7)
+        return
+    axes.legend(handles=list(handles), loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
+                title=title, alignment="left", title_fontsize=7)
+
+
+def swatch(color: str, label: str) -> Patch:
+    """A legend entry for a filled mark (bar, stacked segment)."""
+    return Patch(facecolor=color, edgecolor="none", label=label)
+
+
+def note(axes: Axes, text: str) -> None:
+    """A short explanation in the corner of a panel, outside the data area (below the x axis label)."""
+    axes.annotate(text, xy=(0.0, 0.0), xycoords="axes fraction", xytext=(0, -38), textcoords="offset points",
+                  ha="left", va="top", fontsize=7, color=TEXT_SECONDARY)
 
 
 def integer_axis(axes: Axes) -> None:
