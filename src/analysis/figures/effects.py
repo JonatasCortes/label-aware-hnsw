@@ -10,6 +10,7 @@ figure says otherwise, with the mean and 95% interval over replicates.
 # pyright: reportUnknownMemberType=false
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -217,7 +218,7 @@ def conditions_figure(context: Context) -> list[Path]:
             categorical_axis(ax, [level.name for level in levels], factor if row == len(QUANTITIES) - 1 else "")
             ax.set_xlim(-0.5, len(levels) - 0.5)
             if column == 0:
-                ax.set_ylabel(f"{quantity}\nchange (points)", fontsize=7)
+                ax.set_ylabel(quantity.replace(", budget: ", "\nbudget: ") + "\nchange (points)", fontsize=7)
     legend_outside(axes[0][-1])
     return save(figure, context, "F10_conditions",
                 "F10. The low-budget gain of rare classes holds across datasets and conditions",
@@ -240,7 +241,7 @@ def costs_figure(context: Context) -> list[Path]:
         for pair in _extreme_pairs(context.runs(experiment)):
             run = pair[0]
             grouped.setdefault((short_label(run.declared), run.order, run.max_neighbors), []).append(pair)
-        for (label, order, m), chosen in sorted(grouped.items()):
+        for (label, order, m), chosen in sorted(grouped.items(), key=lambda item: _natural(item[0])):
             if experiment == FRESH:
                 label += ", new builds"
             name = f"{label} · {ORDER_NAMES.get(order, order)} · M = {m}"
@@ -275,6 +276,12 @@ def costs_figure(context: Context) -> list[Path]:
                 "α = 1 against HNSW on the same replicate, mean and 95% interval over builds. Grey band: ±3%, the "
                 "smallest change that matters. Search cost: distance computations per query to reach the recall "
                 "target, every vector equal.")
+
+
+def _natural(key: tuple[str, str, int]) -> tuple[str, str, int]:
+    """Sort key that orders the numbers inside a label by value: 30 classes before 100."""
+    label, order, m = key
+    return re.sub(r"\d+", lambda number: number.group().zfill(12), label), order, m
 
 
 @dataclass(frozen=True)

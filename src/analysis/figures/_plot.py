@@ -121,7 +121,8 @@ def populated(table: Table) -> Table:
 
 def short_label(condition: Condition) -> str:
     """A short name for a condition in panel titles: the dataset and the parameter that varies."""
-    names = {"inaturalist": "iNaturalist", "cifar100": "CIFAR-100-LT", "synthetic": "synthetic"}
+    names = {"inaturalist": "iNaturalist", "places_lt": "Places-LT", "cifar100": "CIFAR-100-LT",
+             "synthetic": "synthetic"}
     name = names.get(condition.dataset, condition.dataset)
     details: list[str] = []
     if "spread" in condition.dataset_params:
@@ -167,8 +168,8 @@ def plain_number(value: float, percent: bool = False) -> str:
 def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = False) -> None:
     """Logarithmic axes labelled in plain numbers, as densely as the range allows.
 
-    Call after plotting: ticks sit at 1, 2 and 5 times each power of ten over
-    a short range, at 1 and 3 over a few powers of ten, at powers of ten
+    Call after plotting: ticks sit at 1, 2, 3, 5 and 7 times each power of ten
+    within one power of ten, at 1, 2 and 5 over a short range, at 1 and 3 over a few powers of ten, at powers of ten
     beyond that.
     """
     limits = axes.dataLim
@@ -182,7 +183,8 @@ def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = Fal
         else:
             axes.set_yscale("log")
         decades = math.log10(high / low) if low > 0 and high > low else 1.0
-        subs = (1.0, 2.0, 5.0) if decades <= 1.5 else (1.0, 3.0) if decades <= 3.5 else (1.0,)
+        subs = ((1.0, 2.0, 3.0, 5.0, 7.0) if decades <= 1.0 else (1.0, 2.0, 5.0) if decades <= 1.5
+                else (1.0, 3.0) if decades <= 3.5 else (1.0,))
         axis.set_major_locator(LogLocator(base=10, subs=subs))
         axis.set_major_formatter(FuncFormatter(_plain_formatter(percent)))
         axis.set_minor_formatter(NullFormatter())
