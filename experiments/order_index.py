@@ -1,7 +1,6 @@
 """X5b, insertion order on the full index: rare classes last and class blocks.
 
-Random order is covered by the main experiment. If time runs short, the plan
-(§5.8) allows replacing the condition by a stratified subset of 2,000 classes.
+Random order is covered by the main experiment.
 
 Round 1 ran 3 replicates; round 2 extends them to 10 (PROTOCOL.md §11).
 """

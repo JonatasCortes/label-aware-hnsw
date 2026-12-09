@@ -2,8 +2,8 @@
 
 ``confirmatory.md`` holds the single table of PROTOCOL.md §9.1 (C1-C4:
 estimate, interval, adjusted p-value, decision, margin), the power of the
-design at the observed spread (§9.6), the manipulation check M1 (§4.3) and
-the descriptive per-class analyses (§9.7). ``confirmatory_round_2.md`` holds
+design at the observed spread (§8.6), the manipulation check M1 (§3.1) and
+the descriptive per-class analyses (§8.7). ``confirmatory_round_2.md`` holds
 the second family, C5-C8 (PROTOCOL.md §9.2), with the quantities estimated
 alongside and the manipulation check on Places-LT. ``experiments.md``
 reports, for every complete experiment, the paired effects of each ``alpha``
@@ -230,7 +230,7 @@ def _mean_defined(values: list[float]) -> float:
 
 
 def _per_class(context: Context) -> list[str]:
-    """Slope of per-class differences against log class size, and the class bootstrap (descriptive, §9.7)."""
+    """Slope of per-class differences against log class size, and the class bootstrap (descriptive, PROTOCOL.md §8.7)."""
     chosen = confirmatory_pairs(context)
     differences, _, sizes = per_class(context.table("classes"), chosen, "recall_10")
     if not len(chosen) or differences.size == 0:
