@@ -67,7 +67,7 @@ def test_every_analysis_is_written(produced: Settings) -> None:
 def test_tables_are_reused_when_nothing_changed(produced: Settings, caplog: pytest.LogCaptureFixture) -> None:
     sources = (produced.results_dir / "derived" / "sources.json").read_text()
     with caplog.at_level(logging.INFO):
-        assert run_analyses(produced, ("F4_entry",)) == 0
+        assert run_analyses(produced, ("entry",)) == 0
     assert "runs to score" not in caplog.text
     assert (produced.results_dir / "derived" / "sources.json").read_text() == sources
 
@@ -143,8 +143,8 @@ def test_missing_experiments_skip_an_analysis(produced: Settings, tmp_path: Path
     (results / "plan.json").write_text(json.dumps(plan))
     settings = Settings(results, produced.data_dir)
     states = {state.analysis.name: state for state in list_analyses(settings)}
-    assert states["F3_order"].unknown == ("order_policy",)
-    assert not states["F4_entry"].ready  # its runs are not in this results folder
-    assert run_analyses(settings, ("F3_order",)) == 1
+    assert states["order"].unknown == ("order_policy",)
+    assert not states["entry"].ready  # its runs are not in this results folder
+    assert run_analyses(settings, ("order",)) == 1
     with pytest.raises(KeyError):
         run_analyses(settings, ("F99",))

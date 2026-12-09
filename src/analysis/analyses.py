@@ -82,7 +82,7 @@ class Analysis:
     Attributes
     ----------
     name : str
-        Identifier and output file name, such as ``"F4_entry"``.
+        Identifier and output file name, such as ``"entry"``.
     title : str
         What it shows, in one line.
     hypotheses : tuple[str, ...]

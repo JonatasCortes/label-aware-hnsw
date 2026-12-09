@@ -1,8 +1,10 @@
-"""Figures of paired effects: where the gain is, who pays, across conditions, costs, and the confirmatory tests.
+"""Figures of paired effects: where the gain is, who pays, across conditions, and what it costs.
 
-F7, F8, F10, F11 and F12. Every effect is α = 1 (or another α) against
-HNSW (α = 0) on the same replicate, read at equal search cost unless the
-figure says otherwise, with the mean and 95% interval over replicates.
+Every effect is α = 1 (or another α) against HNSW (α = 0) on the same
+replicate, read at equal search cost unless the figure says otherwise, with
+the mean and 95% interval over replicates. The two rounds of iNaturalist
+builds (replicates 0-9 and 10-19) measure the same thing and are pooled here;
+only the confirmatory tests keep them apart.
 """
 
 # Matplotlib's annotations leave parts of the ``Axes`` methods unknown; that
@@ -10,27 +12,27 @@ figure says otherwise, with the mean and 95% interval over replicates.
 # pyright: reportUnknownMemberType=false
 
 import math
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.lines import Line2D
 from numpy import float64
 from numpy.typing import NDArray
 
 from src.analysis.aggregation import ALL, MACRO, MICRO, TAIL
 from src.analysis.analyses import Context, register
 from src.analysis.contrasts import at_target, difference, matched_cost
-from src.analysis.figures._plot import (CATEGORICAL, DIVERGING, REFERENCE, TEXT, TEXT_SECONDARY, alpha_color,
-                                        alpha_label, categorical_axis, errorbar, legend_outside, mean_interval,
-                                        panels, populated, range_positions, save, short_label)
+from src.analysis.figures._plot import (ALL_QUERIES, DIVERGING, RARE, REFERENCE, TEXT, TEXT_SECONDARY, alpha_color,
+                                        alpha_label, errorbar, legend_outside, mean_interval, panels, populated,
+                                        range_positions, save, short_label)
 from src.analysis.load import RunRecord, pairs
-from src.analysis.reports import FRESH, PLACES, confirmatory_tests, round_2_tests
-from src.analysis.statistics import holm, paired
-from src.protocol.constants import (BETAS, CONFIRMATORY_EF, CONFIRMATORY_K, COST_MARGIN, FAMILY_LEVEL,
-                                    RECALL_MARGIN, REFERENCE_EF, ROUND_2_EF, ROUND_2_K, ROUND_2_MARGIN,
-                                    TARGET_RECALLS)
+from src.analysis.reports import FRESH, PLACES
+from src.analysis.statistics import paired
+from src.protocol.constants import (BETAS, CONFIRMATORY_EF, CONFIRMATORY_K, COST_MARGIN, RECALL_MARGIN,
+                                    REFERENCE_EF, ROUND_2_EF, ROUND_2_K, TARGET_RECALLS)
 
 MAIN = "main_inaturalist"
 IMBALANCE = "imbalance_cifar100"
@@ -41,13 +43,13 @@ ORDER = "order_index"
 SENSITIVITY = "sensitivity_m"
 _POINTS = 100.0
 _COLOUR_LIMIT = 15.0
-ORDER_NAMES = {"random": "random order", "rare_last": "rare classes last", "class_blocks": "one class at a time"}
 
 Pairs = list[tuple[RunRecord, RunRecord]]
 # The two quantities every effect figure reads: the low-budget one of round 2 and the one of round 1.
 QUANTITIES = ((f"recall@{ROUND_2_K}, budget: HNSW at ef = {ROUND_2_EF}", ROUND_2_K, ROUND_2_EF),
               (f"recall@{CONFIRMATORY_K}, budget: HNSW at ef = {CONFIRMATORY_EF}", CONFIRMATORY_K, CONFIRMATORY_EF))
-GROUPS = (("rare classes, every class equal", TAIL, MACRO), ("all queries, every vector equal", ALL, MICRO))
+GROUPS = (("rare classes, every class counts once", TAIL, MACRO, RARE),
+          ("all queries, every vector counts once", ALL, MICRO, ALL_QUERIES))
 
 
 def _extreme_pairs(runs: tuple[RunRecord, ...]) -> Pairs:
@@ -61,20 +63,24 @@ def _by_condition(context: Context, experiment: str) -> list[tuple[str, Pairs]]:
     return [(short_label(chosen[0][0].declared), chosen) for _, chosen in sorted(grouped.items())]
 
 
+def _inaturalist(context: Context) -> Pairs:
+    """α = 1 against α = 0 pairs of every iNaturalist build of the full base in random order, both rounds."""
+    runs = context.runs(MAIN) + (context.runs(FRESH) if context.complete(FRESH) else ())
+    return _extreme_pairs(runs)
+
+
 def _datasets(context: Context) -> list[tuple[str, Pairs]]:
-    """α = 1 against α = 0 pairs of the realistic datasets: iNaturalist, its new replicates, Places-LT."""
-    found: list[tuple[str, Pairs]] = [("iNaturalist", _extreme_pairs(context.runs(MAIN)))]
-    if context.complete(FRESH):
-        found.append(("iNaturalist, new builds", _extreme_pairs(context.runs(FRESH))))
+    """α = 1 against α = 0 pairs of the realistic datasets: iNaturalist (both rounds), Places-LT."""
+    found: list[tuple[str, Pairs]] = [("iNaturalist", _inaturalist(context))]
     if context.complete(PLACES):
         found.append(("Places-LT", _extreme_pairs(context.runs(PLACES))))
     return found
 
 
-@register("F7_regimes", "Matched-cost change in recall by search budget and class size, per dataset",
+@register("regimes", "Matched-cost change in recall by search budget and class size, per dataset",
           ("E1", "E2"), (MAIN,), (FRESH, PLACES, IMBALANCE, SEPARATION))
 def regimes_figure(context: Context) -> list[Path]:
-    """F7: heat maps of the matched-cost change in recall (α = 1 vs 0), marked where the interval excludes 0."""
+    """Heat maps of the matched-cost change in recall (α = 1 vs 0), marked where the interval excludes 0."""
     shown = _datasets(context)
     for experiment in (IMBALANCE, SEPARATION):
         if context.complete(experiment):
@@ -97,34 +103,36 @@ def regimes_figure(context: Context) -> list[Path]:
                 values[row, column] = summary.mean * _POINTS
                 if summary.count >= 2 and (summary.low > 0 or summary.high < 0):
                     beyond = summary.low > RECALL_MARGIN or summary.high < -RECALL_MARGIN
-                    ax.text(column, row, "◆" if beyond else "•", ha="center", va="center", color=TEXT, fontsize=7)
+                    ax.text(column, row, "◆" if beyond else "•", ha="center", va="center", color=TEXT)
         image = ax.imshow(values, cmap=DIVERGING, vmin=-_COLOUR_LIMIT, vmax=_COLOUR_LIMIT, aspect="auto",
                           origin="lower")
         ax.set_xticks(range(len(columns)), [str(ef) for _, ef in columns])
         for boundary in np.flatnonzero(np.diff([k for k, _ in columns])):
             ax.axvline(boundary + 0.5, color=TEXT, linewidth=0.8)
         ax.set_yticks(range(len(ranges)), ranges)
-        ax.set_xlabel("ef of HNSW: recall@1 | recall@10", fontsize=7)
+        ax.set_xlabel("ef of HNSW")
+        boundaries = [-0.5, *(boundary + 0.5 for boundary in np.flatnonzero(np.diff([k for k, _ in columns]))),
+                      len(columns) - 0.5]
+        top = ax.secondary_xaxis("top")
+        top.set_xticks([(boundaries[i] + boundaries[i + 1]) / 2 for i in range(len(boundaries) - 1)],
+                       [f"recall@{k}" for k in sorted(REFERENCE_EF)])
+        top.tick_params(length=0, pad=1)
         if index % per_row == 0:
             ax.set_ylabel("class size (vectors)")
-        ax.set_title(title, fontsize=8)
+        ax.set_title(title)
         ax.grid(False)
     for index in range(count, rows * per_row):
         axes[index // per_row][index % per_row].set_visible(False)
     if image is not None:
         figure.colorbar(image, ax=[ax for row in axes for ax in row if ax.get_visible()], shrink=0.7,
                         label=f"change in recall (points; colours stop at ±{_COLOUR_LIMIT:g})")
-    return save(figure, context, "F7_regimes",
-                "F7. Where the policy changes recall at equal cost: rare classes gain when the budget is small",
-                "Each cell: classes of one size range (rows), one budget (columns: the cost of HNSW at that ef; left of "
-                "the line recall@1, right recall@10). Colour: recall of α = 1 minus HNSW, every class equal, mean over "
-                "builds; blue is a gain. • the 95% interval excludes zero; ◆ it lies entirely beyond ±0.5 points.")
+    return save(figure, context, "regimes")
 
 
-@register("F8_query_distribution", "Net matched-cost change as the query mix moves from rare to common classes",
+@register("query_mix", "Net matched-cost change as the query mix moves from rare to common classes",
           ("E2",), (MAIN,), (PLACES,))
 def query_distribution_figure(context: Context) -> list[Path]:
-    """F8: matched-cost change for every query weighting β and α, at the two budgets, per dataset."""
+    """Matched-cost change for every query weighting β and α, at the two budgets, per dataset."""
     quality = context.table("quality")
     datasets = [(MAIN, "iNaturalist")] + ([(PLACES, "Places-LT")] if context.complete(PLACES) else [])
     figure, axes = panels(len(datasets), len(QUANTITIES), width=3.5, height=2.7)
@@ -144,13 +152,9 @@ def query_distribution_figure(context: Context) -> list[Path]:
                                         for beta in BETAS])
             ax.set_xlabel("weight of a class ∝ (class size)^β")
             ax.set_ylabel("change in recall (points)")
-            ax.set_title(f"{name} · {quantity}", fontsize=8)
+            ax.set_title(f"{name}\n{quantity}")
         legend_outside(axes[row][-1])
-    return save(figure, context, "F8_query_distribution",
-                "F8. Who pays: the net effect depends on how often queries come from rare classes",
-                "β sets how much each class weighs: −1 favours rare classes, 0 counts every class once, 1 counts every "
-                "vector once (queries follow the data). Change in recall against HNSW at equal cost, mean and 95% "
-                "interval over builds.")
+    return save(figure, context, "query_mix")
 
 
 @dataclass(frozen=True)
@@ -165,8 +169,9 @@ class _Level:
 def _factors(context: Context) -> list[tuple[str, list[_Level]]]:
     """For each factor: its levels, the α = 1 vs 0 pairs of each, and the measurement fraction."""
     main = _extreme_pairs(context.runs(MAIN))
+    pooled = _inaturalist(context)
     factors: list[tuple[str, list[_Level]]] = [
-        ("dataset", [_Level(name, chosen) for name, chosen in _datasets(context)])]
+        ("Dataset", [_Level(name, chosen) for name, chosen in _datasets(context)])]
 
     def levels(experiment: str, describe: Callable[[RunRecord], float]) -> list[_Level]:
         grouped: dict[float, Pairs] = {}
@@ -175,190 +180,146 @@ def _factors(context: Context) -> list[tuple[str, list[_Level]]]:
         return [_Level(f"{value:g}", grouped[value]) for value in sorted(grouped)]
 
     if context.complete(IMBALANCE):
-        factors.append(("imbalance (largest / smallest class)",
+        factors.append(("Imbalance (largest / smallest class)",
                         levels(IMBALANCE, lambda run: float(run.declared.transform_params["ratio"]))))
     if context.complete(SEPARATION):
         found = levels(SEPARATION, lambda run: float(run.declared.dataset_params["spread"]))
         names = {"0.688": "mixed", "1.24": "separated"}
-        factors.append(("class separation (synthetic)", [_Level(names.get(level.name, level.name), level.chosen)
+        factors.append(("Class separation (synthetic)", [_Level(names.get(level.name, level.name), level.chosen)
                                                          for level in found]))
     if context.complete(CLASSES):
         found = levels(CLASSES, lambda run: float(run.declared.transform_params["count"]))
-        factors.append(("number of classes (iNaturalist)", [*found, _Level("all", main)]))
+        factors.append(("Number of classes (iNaturalist)", [*found, _Level("all", pooled)]))
     if context.complete(BASE_SIZE):
         replicates = {run.replicate for run in context.runs(BASE_SIZE)}
         prefix = [pair for pair in main if pair[0].replicate in replicates]
         fractions = context.catalogue.experiments[BASE_SIZE].fractions
-        factors.append(("share of the base inserted", [*(_Level(f"{fraction:.0%}", prefix, fraction)
+        factors.append(("Share of the base inserted (iNaturalist)", [*(_Level(f"{fraction:.0%}", prefix, fraction)
                                                          for fraction in fractions), _Level("100%", prefix)]))
     if context.complete(SENSITIVITY):
         found = levels(SENSITIVITY, lambda run: float(run.max_neighbors))
-        factors.append(("links per node M", sorted([*found, _Level("16", main)], key=lambda level: float(level.name))))
+        factors.append(("Links per node M (iNaturalist)",
+                        sorted([*found, _Level("16", pooled)], key=lambda level: float(level.name))))
     return factors
 
 
-@register("F10_conditions", "Matched-cost change for rare classes and all queries across conditions",
+@register("conditions", "Matched-cost change for rare classes and all queries across conditions",
           ("E3", "E4"), (MAIN,), (FRESH, PLACES, IMBALANCE, SEPARATION, CLASSES, BASE_SIZE, SENSITIVITY))
 def conditions_figure(context: Context) -> list[Path]:
-    """F10: the effect of α = 1 vs 0 at the two budgets for each level of each factor."""
+    """Forest plot of the effect of α = 1 vs 0 at the two budgets, one row per level of each factor.
+
+    Rows are grouped by factor under a bold heading; each row has one mark
+    per group of queries. Both columns share one axis across rows, so
+    conditions compare directly; an interval that runs past the axis is cut
+    at its edge and marked with an arrow.
+    """
     quality = context.table("quality")
-    factors = _factors(context)
-    figure, axes = panels(len(QUANTITIES), len(factors), width=2.4, height=2.6)
-    for row, (quantity, k, ef) in enumerate(QUANTITIES):
-        for column, (factor, levels) in enumerate(factors):
-            ax = axes[row][column]
-            for index, (label, group, beta) in enumerate(GROUPS):
-                points = [(*mean_interval(matched_cost(quality, level.chosen, fraction=level.fraction, k=k, ef_ref=ef,
-                                                       group=group, beta=beta)["difference"] * _POINTS), math.inf)
-                          for level in levels]
-                errorbar(ax, list(range(len(levels))), points, CATEGORICAL[index], label,
-                         offset=(index - 0.5) * 0.14, line=False)
-            ax.axhspan(-RECALL_MARGIN * _POINTS, RECALL_MARGIN * _POINTS, color=REFERENCE, alpha=0.12, linewidth=0)
-            ax.axhline(0.0, color=TEXT_SECONDARY, linewidth=0.8)
-            categorical_axis(ax, [level.name for level in levels], factor if row == len(QUANTITIES) - 1 else "")
-            ax.set_xlim(-0.5, len(levels) - 0.5)
-            if column == 0:
-                ax.set_ylabel(quantity.replace(", budget: ", "\nbudget: ") + "\nchange (points)", fontsize=7)
-    legend_outside(axes[0][-1])
-    return save(figure, context, "F10_conditions",
-                "F10. The low-budget gain of rare classes holds across datasets and conditions",
-                "α = 1 against HNSW at equal cost, mean and 95% interval over builds. Top: recall@1 with the budget of "
-                f"HNSW at ef = {ROUND_2_EF}; bottom: recall@10 at ef = {CONFIRMATORY_EF}. Grey band: ±0.5 points, "
-                "the smallest change that matters.")
+    rows: list[tuple[str, _Level | None]] = []
+    for factor, levels in _factors(context):
+        rows.append((factor, None))
+        rows.extend((level.name, level) for level in levels)
+    figure, axes = panels(1, len(QUANTITIES), width=3.9, height=0.22 * len(rows) + 0.9)
+    for column, (ax, (quantity, k, ef)) in enumerate(zip(axes[0], QUANTITIES, strict=True)):
+        estimates: dict[tuple[int, int], tuple[float, float, float]] = {}
+        for position, (_, level) in enumerate(rows):
+            if level is None:
+                continue
+            for index, (_, group, beta, _) in enumerate(GROUPS):
+                values = matched_cost(quality, level.chosen, fraction=level.fraction, k=k, ef_ref=ef, group=group,
+                                      beta=beta)["difference"] * _POINTS
+                estimates[(position, index)] = mean_interval(values)
+        _forest(ax, estimates, RECALL_MARGIN * _POINTS)
+        ax.set_yticks(range(len(rows)), [name if level is None else f"  {name}" for name, level in rows]
+                      if column == 0 else [""] * len(rows))
+        for tick, (_, level) in zip(ax.get_yticklabels(), rows, strict=True):
+            if level is None:
+                tick.set_fontweight("bold")
+                tick.set_color(TEXT)
+        for position, (_, level) in enumerate(rows):
+            if level is None and position > 0:
+                ax.axhline(position - 0.5, color=REFERENCE, linewidth=0.5)
+        ax.set_ylim(len(rows) - 0.5, -0.5)
+        ax.set_title(quantity.replace(", budget: ", "\nbudget: "))
+        ax.set_xlabel("change in recall (points)")
+    figure.legend(handles=[Line2D([], [], color=colour, marker="o", label=label) for label, _, _, colour in GROUPS],
+                  loc="outside upper center", ncols=len(GROUPS))
+    return save(figure, context, "conditions")
 
 
-@register("F11_costs", "Build and search cost of α = 1 relative to α = 0, per experiment and order",
-          ("E5", "M4"), (MAIN,), (FRESH, PLACES, ORDER, SENSITIVITY, IMBALANCE, SEPARATION, CLASSES))
+def _forest(ax: Axes, estimates: dict[tuple[int, int], tuple[float, float, float]], margin: float) -> None:
+    """Draw one forest-plot panel: per row, a mark and interval per group, the margin band and zero."""
+    means = [mean for mean, _, _ in estimates.values() if math.isfinite(mean)]
+    lows = [low for _, low, _ in estimates.values() if math.isfinite(low)]
+    highs = [high for _, _, high in estimates.values() if math.isfinite(high)]
+    pad = 0.2 * (max(means) - min(means))
+    left = min(-margin, max(min(lows), min(means) - pad))
+    right = max(margin, min(max(highs), max(means) + pad))
+    for (position, index), (mean, low, high) in estimates.items():
+        if not math.isfinite(mean):
+            continue
+        y = position + (index - (len(GROUPS) - 1) / 2) * 0.32
+        colour = GROUPS[index][3]
+        ax.plot([max(low, left), min(high, right)], [y, y], color=colour, linewidth=1.4, solid_capstyle="butt")
+        ax.plot(mean, y, marker="o", color=colour, markersize=4.5, markeredgecolor="white", markeredgewidth=0.6)
+        for beyond, edge, arrow in ((low < left, left, "<"), (high > right, right, ">")):
+            if beyond:
+                ax.plot(edge, y, marker=arrow, color=colour, markersize=4)
+    ax.axvspan(-margin, margin, color=REFERENCE, alpha=0.15, linewidth=0)
+    ax.axvline(0.0, color=TEXT_SECONDARY, linewidth=0.8)
+    span = right - left
+    ax.set_xlim(left - 0.03 * span, right + 0.03 * span)
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+
+
+_COST_ROWS = (("iNaturalist", None, "random", 16), ("Places-LT", PLACES, "random", 16),
+              ("iNaturalist, M = 8", SENSITIVITY, "random", 8), ("iNaturalist, M = 32", SENSITIVITY, "random", 32),
+              ("iNaturalist, rare classes last", ORDER, "rare_last", 16),
+              ("iNaturalist, one class at a time", ORDER, "class_blocks", 16))
+
+
+@register("costs", "Build cost, upper-layer memory and search cost of α = 1 relative to α = 0",
+          ("E5", "M4"), (MAIN,), (FRESH, PLACES, ORDER, SENSITIVITY))
 def costs_figure(context: Context) -> list[Path]:
-    """F11: percent change of build distances, upper-layer memory, layers and search cost at a recall target."""
+    """Percent change of build distances, upper-layer memory and search cost at a recall target, per condition.
+
+    Only the conditions that differ are drawn: iNaturalist and Places-LT in
+    random order, iNaturalist with M = 8 and 32, and the two skewed orders.
+    The other experiments are within ±0.13% of HNSW in build cost and within
+    −3.8% to +0.6% in memory; the number of layers never changes measurably.
+    """
     builds, quality = context.table("builds"), context.table("quality")
     target = TARGET_RECALLS[1]
     rows: list[tuple[str, Pairs]] = []
-    for experiment in (MAIN, FRESH, PLACES, ORDER, SENSITIVITY, IMBALANCE, SEPARATION, CLASSES):
-        if experiment != MAIN and not context.complete(experiment):
-            continue
-        grouped: dict[tuple[str, str, int], Pairs] = {}
-        for pair in _extreme_pairs(context.runs(experiment)):
-            run = pair[0]
-            grouped.setdefault((short_label(run.declared), run.order, run.max_neighbors), []).append(pair)
-        for (label, order, m), chosen in sorted(grouped.items(), key=lambda item: _natural(item[0])):
-            if experiment == FRESH:
-                label += ", new builds"
-            name = f"{label} · {ORDER_NAMES.get(order, order)} · M = {m}"
-            if name not in {row[0] for row in rows}:
-                rows.append((name, chosen))
+    for name, experiment, order, m in _COST_ROWS:
+        if experiment is None:
+            rows.append((name, _inaturalist(context)))
+        elif context.complete(experiment):
+            rows.append((name, [pair for pair in _extreme_pairs(context.runs(experiment))
+                                if pair[0].order == order and pair[0].max_neighbors == m]))
     measures: list[tuple[str, Callable[[Pairs], NDArray[float64]]]] = [
         ("distance computations\nto build",
          lambda chosen: difference(builds, chosen, "distance_computations", log_ratio=True)["difference"]),
         ("memory of the\nupper layers",
          lambda chosen: difference(builds, chosen, "upper_memory", log_ratio=True)["difference"]),
-        ("number of\nlayers", lambda chosen: difference(builds, chosen, "layers", log_ratio=True)["difference"]),
         (f"search cost to reach\nrecall@10 = {target:g}",
          lambda chosen: at_target(quality, chosen, fraction=1.0, k=CONFIRMATORY_K, group=ALL, beta=MICRO,
                                   target=target)["difference"]),
     ]
-    figure, axes = panels(1, len(measures), width=2.3, height=0.28 * len(rows) + 1.4)
+    figure, axes = panels(1, len(measures), width=2.3, height=0.34 * len(rows) + 1.1)
+    colour = alpha_color(1.0)
     for ax, (title, measure) in zip(axes[0], measures, strict=True):
         for position, (_, chosen) in enumerate(rows):
             mean, low, high = (100 * (math.exp(value) - 1) if math.isfinite(value) else math.nan
                                for value in mean_interval(measure(chosen)))
-            ax.plot([low, high], [position, position], color=CATEGORICAL[0], linewidth=1.0)
-            ax.plot(mean, position, marker="o", color=CATEGORICAL[0], markeredgecolor="white")
-        ax.axvspan(-COST_MARGIN * 100, COST_MARGIN * 100, color=REFERENCE, alpha=0.12, linewidth=0)
+            ax.plot([low, high], [position, position], color=colour, linewidth=1.4)
+            ax.plot(mean, position, marker="o", color=colour, markersize=4.5, markeredgecolor="white")
+        ax.axvspan(-COST_MARGIN * 100, COST_MARGIN * 100, color=REFERENCE, alpha=0.15, linewidth=0)
         ax.axvline(0.0, color=TEXT_SECONDARY, linewidth=0.8)
         ax.set_yticks(range(len(rows)), [row[0] for row in rows] if ax is axes[0][0] else [""] * len(rows))
-        ax.invert_yaxis()
-        ax.set_title(title, fontsize=8)
-        ax.set_xlabel("change vs HNSW (%)")
-    return save(figure, context, "F11_costs",
-                "F11. What the policy costs: nothing measurable in random order; skewed insertion orders inflate the "
-                "upper layers",
-                "α = 1 against HNSW on the same replicate, mean and 95% interval over builds. Grey band: ±3%, the "
-                "smallest change that matters. Search cost: distance computations per query to reach the recall "
-                "target, every vector equal.")
-
-
-def _natural(key: tuple[str, str, int]) -> tuple[str, str, int]:
-    """Sort key that orders the numbers inside a label by value: 30 classes before 100."""
-    label, order, m = key
-    return re.sub(r"\d+", lambda number: number.group().zfill(12), label), order, m
-
-
-@dataclass(frozen=True)
-class _Row:
-    """One confirmatory test as drawn: what it measures, its values, its margin and its decision."""
-
-    name: str
-    description: str
-    values: NDArray[float64]
-    unit: str
-    margins: tuple[float, ...]
-    decision: str
-
-
-def _confirmatory_rows(context: Context) -> list[_Row]:
-    """C1-C4 always; C5-C8 once both round 2 experiments are complete."""
-    tests = confirmatory_tests(context)
-    _, significant = holm(np.array([test.p_value for test in tests]), FAMILY_LEVEL)
-    points = f"points of recall@{CONFIRMATORY_K}"
-    descriptions: dict[str, tuple[str, str, float, tuple[float, ...]]] = {
-        "C1": ("How close the entry node is, rare classes (median rank, log10; lower is closer)", "log10 rank", 1.0,
-               (0.0,)),
-        "C2": (f"Recall@{CONFIRMATORY_K} of rare classes at equal cost (ef = {CONFIRMATORY_EF})", points, _POINTS,
-               (0.0,)),
-        "C3": (f"Recall@{CONFIRMATORY_K} of all queries at equal cost, every vector equal: loses less than 0.5?",
-               points, _POINTS, (-RECALL_MARGIN * _POINTS,)),
-        "C4": ("Distance computations to build the index: within ±3%?", "% change", 100.0,
-               (-COST_MARGIN * 100, COST_MARGIN * 100)),
-    }
-    rows: list[_Row] = []
-    for test, passed in zip(tests, significant, strict=True):
-        description, unit, scale, margins = descriptions[test.name]
-        values = test.differences["difference"].astype(float64)
-        values = (np.exp(values) - 1) * scale if test.name == "C4" else values * scale
-        rows.append(_Row(test.name, description, values, unit, margins,
-                         test.passed if passed else test.failed))
-    if context.complete(FRESH) and context.complete(PLACES):
-        second = round_2_tests(context)
-        _, passed_second = holm(np.array([test.p_value for test in second]), FAMILY_LEVEL)
-        for test, passed in zip(second, passed_second, strict=True):
-            data = "new iNaturalist builds" if test.data == FRESH else "Places-LT"
-            queries = "rare classes" if test.group == TAIL else "all classes"
-            decision = ("not evaluable" if not test.evaluable else
-                        "gain above 0.5 shown" if passed else "gain above 0.5 not shown")
-            rows.append(_Row(test.name, f"Recall@{ROUND_2_K} of {queries}, {data}, at equal cost (ef = {ROUND_2_EF}): "
-                             "gains more than 0.5?", test.differences["difference"].astype(float64) * _POINTS,
-                             f"points of recall@{ROUND_2_K}", (ROUND_2_MARGIN * _POINTS,), decision))
-    return rows
-
-
-@register("F12_confirmatory", "Every confirmatory test: per-replicate differences, mean, interval, margin, decision",
-          ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"), (MAIN,), (FRESH, PLACES))
-def confirmatory_figure(context: Context) -> list[Path]:
-    """F12: one row per confirmatory test, with each replicate, the mean and 95% interval, the margin and the decision."""
-    rows = _confirmatory_rows(context)
-    figure, axes = panels(len(rows), 1, width=7.2, height=0.78)
-    for ax, row in zip((line[0] for line in axes), rows, strict=True):
-        finite = row.values[np.isfinite(row.values)]
-        ax.plot(finite, np.zeros(len(finite)), linestyle="none", marker="o", markersize=3.5, color=CATEGORICAL[0],
-                alpha=0.5, markeredgewidth=0)
-        mean, low, high = mean_interval(finite)
-        ax.plot([low, high], [-0.45, -0.45], color=TEXT, linewidth=1.4)
-        ax.plot(mean, -0.45, marker="D", color=TEXT, markersize=4.5)
-        ax.axvline(0.0, color=TEXT_SECONDARY, linewidth=0.8)
-        for margin in row.margins:
-            if margin != 0.0:
-                ax.axvline(margin, color=TEXT, linestyle="--", linewidth=0.9)
-        ax.set_ylim(-0.9, 0.5)
-        ax.set_yticks([])
+        ax.set_ylim(len(rows) - 0.5, -0.5)
         ax.grid(axis="y", visible=False)
-        ax.spines["left"].set_visible(False)
-        ax.set_title(f"{row.name}. {row.description}", fontsize=7.5, loc="left", pad=2)
-        ax.set_xlabel(row.unit, fontsize=6.5, labelpad=1)
-        ax.tick_params(axis="x", labelsize=6.5)
-        ax.text(1.01, 0.5, row.decision, transform=ax.transAxes, va="center", ha="left", fontsize=7, color=TEXT)
-    return save(figure, context, "F12_confirmatory",
-                "F12. The confirmatory tests: what each one measures, and what the replicates say",
-                "α = 1 against HNSW, one dot per replicate; diamond and bar: mean and 95% interval. Solid line: no "
-                "change; dashed: the margin the test uses. Decisions after Holm's correction within each round "
-                "(C1-C4 on the first iNaturalist builds; C5-C8 on new builds and on Places-LT).")
+        ax.tick_params(axis="y", length=0)
+        ax.set_title(title)
+        ax.set_xlabel("change vs HNSW (%)")
+    return save(figure, context, "costs")

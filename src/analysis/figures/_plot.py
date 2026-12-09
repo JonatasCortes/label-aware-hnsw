@@ -1,17 +1,20 @@
 """Shared figure style and helpers: palette, panels, faded thin data, means with intervals over replicates.
 
-Colours follow the job they do. ``alpha`` is ordinal, so its values take
-steps of one blue ramp, with ``alpha = 0`` (HNSW, the reference) in neutral
-grey; class-size groups, also ordinal, take steps of one orange ramp; the
-controls are grey and black dashed lines; differences use a blue (gain) to
-red (loss) diverging map with a grey midpoint; unordered categories
-(insertion orders, aggregates) take the first three categorical hues in a
-fixed order. Values computed from fewer than 30 queries in a build are drawn
-faded.
+Each colour has one meaning in every figure. ``alpha`` is ordinal, so its
+values take steps of one blue ramp, with ``alpha = 0`` (HNSW, the reference)
+in neutral grey; class-size groups, also ordinal, take steps of one orange
+ramp; the two groups of queries (rare classes counted per class, all queries
+counted per vector) are aqua and violet; the two kinds of true neighbour (of
+the query's class, of other classes) are green and grey; the insertion orders
+are grey (random, the reference), yellow and magenta; the controls are grey
+and black dashed lines; differences use a blue (gain) to red (loss) diverging
+map with a grey midpoint. Values computed from fewer than 30 queries in a
+build are drawn faded.
 
-Every figure has a title and a line saying how to read it; legends sit
-outside the plotting area so they never hide data; logarithmic axes are
-labelled with plain numbers (1, 2, 5, 10, 20, ...), never powers of ten.
+Figures carry no title or caption: the text that cites them introduces them,
+so they can be reordered freely. Legends sit outside the plotting area so
+they never hide data; logarithmic axes are labelled with plain numbers (1, 2,
+5, 10, 20, ...) or, where the range spans powers of ten, with the powers.
 """
 
 # Matplotlib's annotations leave parts of the ``Axes`` methods unknown; that
@@ -19,7 +22,6 @@ labelled with plain numbers (1, 2, 5, 10, 20, ...), never powers of ten.
 # pyright: reportUnknownMemberType=false
 
 import math
-import textwrap
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -47,9 +49,14 @@ from src.protocol.constants import FADED_BELOW_QUERIES  # noqa: E402
 
 TEXT = "#191919"
 TEXT_SECONDARY = "#666666"
+TICKS = "#404040"
 GRID = "#e6e6e6"
 REFERENCE = "#8c8c8c"
-CATEGORICAL = ("#257de0", "#f47230", "#00b894")
+RARE = "#00a888"
+ALL_QUERIES = "#6a4ce2"
+OWN_CLASS = "#008a17"
+OTHER_CLASS = REFERENCE
+ORDER_COLOURS = {"random": TEXT_SECONDARY, "rare_last": "#f2a600", "class_blocks": "#e24d8b"}
 _ALPHA_STEPS = {0.25: "#84b9f3", 0.5: "#338ced", 0.75: "#1b64be", 1.0: "#0e3d7e"}
 SIZE_STEPS = ("#f29052", "#e0641f", "#a9480f", "#6b2c07")
 DIVERGING = LinearSegmentedColormap.from_list("loss_gain", ["#ec4647", "#efefef", "#257de0"])
@@ -57,9 +64,10 @@ FADED = 0.3
 CONTROLS = {"no_hierarchy": ("no hierarchy", REFERENCE, ":"), "best_entry": ("best entry", TEXT, "--")}
 
 plt.rcParams.update({
-    "font.size": 8, "axes.titlesize": 9, "axes.labelsize": 8, "legend.fontsize": 7,
-    "axes.edgecolor": TEXT_SECONDARY, "axes.labelcolor": TEXT, "xtick.color": TEXT_SECONDARY,
-    "ytick.color": TEXT_SECONDARY, "axes.spines.top": False, "axes.spines.right": False,
+    "font.size": 9, "axes.titlesize": 9.5, "axes.labelsize": 9, "legend.fontsize": 8.5,
+    "legend.title_fontsize": 8.5, "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
+    "axes.edgecolor": TICKS, "axes.labelcolor": TEXT, "xtick.color": TICKS, "ytick.color": TICKS,
+    "legend.labelcolor": TEXT, "axes.titlecolor": TEXT, "axes.spines.top": False, "axes.spines.right": False,
     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "lines.linewidth": 1.6,
     "lines.markersize": 4, "legend.frameon": False, "figure.dpi": 150, "savefig.bbox": "tight",
     "figure.constrained_layout.use": True,
@@ -85,11 +93,8 @@ def panels(rows: int, columns: int, width: float = 3.0, height: float = 2.4) -> 
     return figure, axes
 
 
-def save(figure: Figure, context: Context, name: str, title: str, how_to_read: str = "") -> list[Path]:
-    """Title the figure, add the line saying how to read it, write it in the configured format, and close it."""
-    width = figure.get_size_inches()[0]
-    lines = [title, *textwrap.wrap(how_to_read, width=max(60, int(width * 15)))]
-    figure.suptitle("\n".join(lines), color=TEXT, fontsize=8.5, x=0.01, ha="left", linespacing=1.45)
+def save(figure: Figure, context: Context, name: str) -> list[Path]:
+    """Write the figure in the configured format and close it."""
     path = context.output("figures", name, context.settings.image_format)
     figure.savefig(path)
     plt.close(figure)
@@ -165,12 +170,13 @@ def plain_number(value: float, percent: bool = False) -> str:
     return text + ("%" if percent else "")
 
 
-def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = False) -> None:
+def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = False, powers: bool = False) -> None:
     """Logarithmic axes labelled in plain numbers, as densely as the range allows.
 
     Call after plotting: ticks sit at 1, 2, 3, 5 and 7 times each power of ten
-    within one power of ten, at 1, 2 and 5 over a short range, at 1 and 3 over a few powers of ten, at powers of ten
-    beyond that.
+    within one power of ten, at 1, 2 and 5 over a short range, at 1 and 3 over
+    a few powers of ten, at powers of ten beyond that. With ``powers``, the x
+    axis is labelled 10⁰, 10¹, 10², ... with unlabelled minor ticks between.
     """
     limits = axes.dataLim
     for wanted, axis, percent, (low, high) in (
@@ -182,6 +188,12 @@ def log_scale(axes: Axes, x: bool = True, y: bool = False, percent_y: bool = Fal
             axes.set_xscale("log")
         else:
             axes.set_yscale("log")
+        if powers and axis is axes.xaxis:
+            axis.set_major_locator(LogLocator(base=10, subs=(1.0,)))
+            axis.set_major_formatter(FuncFormatter(_power_label))
+            axis.set_minor_locator(LogLocator(base=10, subs=tuple(float(step) for step in range(2, 10))))
+            axis.set_minor_formatter(NullFormatter())
+            continue
         decades = math.log10(high / low) if low > 0 and high > low else 1.0
         subs = ((1.0, 2.0, 3.0, 5.0, 7.0) if decades <= 1.0 else (1.0, 2.0, 5.0) if decades <= 1.5
                 else (1.0, 3.0) if decades <= 3.5 else (1.0,))
@@ -200,6 +212,10 @@ def percent_axis(axes: Axes, signed: bool = False) -> None:
     axes.yaxis.set_major_formatter(FuncFormatter(label))
 
 
+def _power_label(value: float, _: object) -> str:
+    return f"$10^{{{round(math.log10(value))}}}$" if value > 0 else ""
+
+
 def _plain_formatter(percent: bool) -> Callable[[float, object], str]:
     def label(value: float, _: object) -> str:
         return plain_number(value, percent)
@@ -214,10 +230,10 @@ def legend_outside(axes: Axes, title: str | None = None, handles: Sequence[Any] 
         if not found:
             return
         axes.legend(found, labels, loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
-                    title=title, alignment="left", title_fontsize=7)
+                    title=title, alignment="left")
         return
     axes.legend(handles=list(handles), loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
-                title=title, alignment="left", title_fontsize=7)
+                title=title, alignment="left")
 
 
 def swatch(color: str, label: str) -> Patch:
@@ -228,7 +244,7 @@ def swatch(color: str, label: str) -> Patch:
 def note(axes: Axes, text: str) -> None:
     """A short explanation in the corner of a panel, outside the data area (below the x axis label)."""
     axes.annotate(text, xy=(0.0, 0.0), xycoords="axes fraction", xytext=(0, -38), textcoords="offset points",
-                  ha="left", va="top", fontsize=7, color=TEXT_SECONDARY)
+                  ha="left", va="top", fontsize=8, color=TICKS)
 
 
 def integer_axis(axes: Axes) -> None:

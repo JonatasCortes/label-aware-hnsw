@@ -12,7 +12,8 @@ analysis, so it is done once per run and stored in ``results/derived/``:
 ``promotion``  promoted and intended nodes per layer and size range (builds
                at the full base, and simulations)
 ``policy``     elasticity and layer sizes per build or simulation
-``classes``    per-class recall and entry rank of every build at the full base
+``classes``    per-class recall, entry rank and nodes in layer >= 1 of every build
+               at the full base
 =============  ==============================================================
 
 Every row starts with the columns that describe its run (``run``,
@@ -46,7 +47,7 @@ from src.analysis.structure import (capped_mass, elasticity, graph_by_range, lay
                                     upper_memory)
 from src.protocol.constants import CONFIRMATORY_EF, CONFIRMATORY_K, KS
 
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
 TABLES = ("quality", "entry", "layers", "graph", "builds", "promotion", "policy", "classes")
 _SOURCES = "sources.json"
 _TEXT_COLUMNS = frozenset({"run", "condition", "order", "search", "group", "kind"})
@@ -342,7 +343,7 @@ def _score_measurement(run: RunRecord, point: MeasurementData, condition: Condit
 
 
 def _class_rows(run: RunRecord, point: MeasurementData, condition: ConditionData) -> Table:
-    """Per-class mean recall@10 at the confirmatory ``ef``, recall@1 at ``ef = 1``, and log entry rank."""
+    """Per-class mean recall@10 at the confirmatory ``ef``, recall@1 at ``ef = 1``, log entry rank and promoted nodes."""
     if point.fraction != 1.0:
         return Table({})
     aggregates = Aggregates.of(condition.labels[point.inserted], condition.query_labels)
@@ -362,6 +363,8 @@ def _class_rows(run: RunRecord, point: MeasurementData, condition: ConditionData
     sizes = np.zeros(len(classes), dtype=int64)
     sizes[inverse] = aggregates.class_sizes
     present = sizes > 0
+    base_classes, _, promoted = promoted_per_class(condition.labels[point.inserted], point.top_layers, 1)
     return _table(run, {"class": classes[present], "size": sizes[present], "queries": counts[present],
                         "recall_10": per_class(recall_10)[present], "recall_1": per_class(recall_1)[present],
-                        "log_rank": per_class(log_rank)[present]})
+                        "log_rank": per_class(log_rank)[present],
+                        "promoted": promoted[np.searchsorted(base_classes, classes[present]), 0]})
