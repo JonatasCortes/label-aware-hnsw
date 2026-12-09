@@ -1,7 +1,7 @@
 """X6, sensitivity to M: the main contrast with 8 and 32 links per node; M = 16 is the main experiment.
 
 Droppable: if it is cut, efficacy conclusions are stated for M = 16 only
-(PLANNING.md §5.6); the order of execution puts it last.
+(docs/PROTOCOL.md §5); the order of execution puts it last.
 
 Round 1 ran 3 replicates; round 2 extends them to 10 (PROTOCOL.md §11).
 """

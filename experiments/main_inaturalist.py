@@ -1,4 +1,4 @@
-"""X1, main experiment: the policy on realistic data, with the confirmatory tests (PLANNING.md §5.6)."""
+"""X1, main experiment: the policy on realistic data, with the confirmatory tests (docs/PROTOCOL.md §5 and §9.1)."""
 
 from src.protocol import Condition, Experiment
 

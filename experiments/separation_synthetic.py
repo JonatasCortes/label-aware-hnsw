@@ -1,6 +1,6 @@
 """X3, separation: synthetic Gaussian classes, well separated and mixed, with the CIFAR-100-LT ratio-100 profile.
 
-The two spreads were calibrated once (PLANNING.md §5.2 and §11, point 2) so
+The two spreads were calibrated once (docs/PROTOCOL.md §4) so
 that the macro normalised purity@10 of exact cosine search on the ratio-100
 base is 0.90 ("separated") and 0.35 ("mixed"). Calibration used bisection on
 the mean over three seeds that no replicate uses (900001-900003), giving

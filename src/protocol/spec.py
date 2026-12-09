@@ -287,7 +287,7 @@ class Experiment:
     question : str
         The question the experiment answers, in one sentence.
     hypotheses : tuple[str, ...]
-        Hypotheses addressed (PLANNING.md §4), such as ``"M1"`` or ``"C2"``.
+        Hypotheses addressed (docs/PROTOCOL.md §3 and §9), such as ``"M1"`` or ``"C2"``.
     priority : int
         Lower runs first.
     conditions : tuple[Condition, ...]

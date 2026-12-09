@@ -171,7 +171,7 @@ def compute_condition(condition: Condition, data_seed: int, data_dir: Path) -> t
 
     Ids are stored in dataset numbering. The entry-rank sample is one fixed
     random set of base rows shared by every query and every build of the
-    condition (PLANNING.md §7.2); its sorted distances to each query are
+    condition (docs/PROTOCOL.md §7.2); its sorted distances to each query are
     stored.
 
     Parameters
