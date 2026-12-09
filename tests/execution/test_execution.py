@@ -10,9 +10,11 @@ from src.datasets import Dataset, Selection
 from src.execution import Settings, list_status, load_arrays, read_manifest, run_experiments
 from src.execution.conditions import MISSING_ID, condition_identity, exact_neighbors
 from src.execution.plan import merge_measurements
-from src.execution.scheduler import plan_all
+from src.execution.plan import RunJob
+from src.execution.scheduler import _run_builds, plan_all  # pyright: ignore[reportPrivateUsage]
 from src.execution.storage import CONDITIONS, JOBS, job_directory
 from src.protocol import Measurement
+from tests.execution import workers
 
 DECLARATION = '''from src.protocol import Condition, Experiment, Measurement
 TINY = {{"spread": 3.0, "classes": 6, "per_class": 70, "queries_per_class": 10, "dimension": 8}}
@@ -169,3 +171,24 @@ def test_condition_identity_follows_content_only() -> None:
     same = condition_identity(dataset, dataset.split())
     other = condition_identity(dataset, Selection(np.arange(7, dtype=np.int32), np.array([8, 9], np.int32)))
     assert first == same != other
+
+
+@pytest.fixture
+def planned(tmp_path: Path) -> tuple[Settings, list[RunJob]]:
+    experiments = tmp_path / "experiments"
+    experiments.mkdir()
+    declare(experiments, "builds")
+    settings = Settings(experiments, tmp_path / "data", tmp_path / "results", workers=2, memory_bytes=2**31)
+    settings.results_dir.mkdir()
+    return settings, [run for run in plan_all(settings).runs if run.is_build]
+
+
+def test_builds_of_a_dead_worker_run_again(planned: tuple[Settings, list[RunJob]]) -> None:
+    settings, runs = planned
+    assert _run_builds(settings, runs, workers.die_on_first_attempt) == 0
+    assert len(list(settings.results_dir.glob("attempted_*"))) == len(runs)
+
+
+def test_a_build_that_always_kills_its_worker_fails(planned: tuple[Settings, list[RunJob]]) -> None:
+    settings, runs = planned
+    assert _run_builds(settings, runs[:1], workers.always_die) == 1

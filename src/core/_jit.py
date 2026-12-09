@@ -1,9 +1,20 @@
-"""Typed entry points to numba, so the compiled kernels keep their signatures."""
+"""Typed entry points to numba, so the compiled kernels keep their signatures.
 
+Compiled kernels are cached in one folder, ``results/.cache/compiled``,
+whichever program imports them first (``run.py``, ``plot.py``, the tests or
+a worker process), so no program compiles what another already compiled.
+The folder is set before numba is imported, since numba reads it once.
+"""
+
+import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TypeVar, cast
 
-from numba import njit, prange
+COMPILED_CACHE = Path(__file__).resolve().parents[2] / "results" / ".cache" / "compiled"
+os.environ.setdefault("NUMBA_CACHE_DIR", str(COMPILED_CACHE))
+
+from numba import njit, prange  # noqa: E402
 
 __all__ = ["kernel", "parallel_kernel", "prange"]
 

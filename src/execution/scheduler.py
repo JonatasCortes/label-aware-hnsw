@@ -9,20 +9,24 @@
   not compete for cores. A build starts only if the estimated memory of the
   running builds plus its own stays within the budget.
 
-A failing job is logged with its traceback and does not stop the others. If
-any folder holds results of an older version of a planned job (stale), the
-run stops before doing anything and lists them.
+A failing job is logged with its traceback and does not stop the others. A
+worker process that dies (killed by the system, for instance) takes the
+builds running at that moment with it; those builds go back to the queue and
+new workers start, up to three attempts per build. If any folder holds
+results of an older version of a planned job (stale), the run stops before
+doing anything and lists them.
 """
 
 import logging
 import os
 import platform
 import resource
-import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import metadata
@@ -32,6 +36,7 @@ from typing import Any
 
 from src.execution.conditions import compute_condition
 from src.execution.plan import ConditionJob, Plan, RunJob, make_plan
+from src.execution.revision import code_revision
 from src.execution.runs import run_build, run_simulation
 from src.execution.storage import (CONDITIONS, JOBS, Status, job_directory, load_arrays,
                                    read_manifest, remove_temporary_files, status, write_job,
@@ -43,6 +48,8 @@ _LOGGER = logging.getLogger(__name__)
 _SINGLE_THREAD = ("NUMBA_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OMP_NUM_THREADS",
                   "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 _LIBRARIES = ("numpy", "numba", "llvmlite")
+_MAX_ATTEMPTS = 3
+Work = Callable[["Settings", RunJob], tuple[float, int]]
 
 
 @dataclass(frozen=True)
@@ -174,8 +181,9 @@ def run_experiments(settings: Settings, names: tuple[str, ...], pilot: bool = Fa
     failures = sum(not _ensure_condition(settings, job) for job in conditions.values())
     ready = [run for run in pending if _condition_complete(settings, run.condition)]
     failures += len(pending) - len(ready)
+    cache: dict[str, dict[str, Any]] = {}
     for run in [run for run in ready if not run.is_build]:
-        failures += not _run_in_process(settings, run)
+        failures += not _run_in_process(settings, run, cache)
     failures += _run_builds(settings, [run for run in ready if run.is_build])
     if pilot:
         _report_pilot(settings, selected)
@@ -209,20 +217,31 @@ def _ensure_condition(settings: Settings, job: ConditionJob) -> bool:
     return True
 
 
-def _run_in_process(settings: Settings, run: RunJob) -> bool:
+def _run_in_process(settings: Settings, run: RunJob, cache: dict[str, dict[str, Any]]) -> bool:
     try:
-        execute_run(settings, run)
+        execute_run(settings, run, cache)
     except Exception:
         _LOGGER.error("run %s failed:\n%s", run.identity, traceback.format_exc())
         return False
     return True
 
 
-def execute_run(settings: Settings, run: RunJob) -> tuple[float, int]:
-    """Run one job and store it; returns its duration in seconds and the process peak memory in bytes."""
+def execute_run(settings: Settings, run: RunJob,
+                cache: dict[str, dict[str, Any]] | None = None) -> tuple[float, int]:
+    """Run one job and store it; returns its duration in seconds and the process peak memory in bytes.
+
+    ``cache`` keeps the arrays of each condition between calls, so the
+    hundreds of simulations of one condition read it once.
+    """
     started = time.perf_counter()
-    condition_dir = job_directory(settings.results_dir, CONDITIONS, run.condition.identity)
-    condition = load_arrays(condition_dir)
+    identity = run.condition.identity
+    if cache is not None and identity in cache:
+        condition = cache[identity]
+    else:
+        condition = load_arrays(job_directory(settings.results_dir, CONDITIONS, identity))
+        if cache is not None:
+            cache.clear()
+            cache[identity] = condition
     fingerprint = run.condition.dataset_fingerprint
     if isinstance(run.spec, BuildSpec):
         arrays = run_build(run.spec, condition, settings.data_dir, fingerprint)
@@ -242,7 +261,11 @@ def execute_run(settings: Settings, run: RunJob) -> tuple[float, int]:
     return seconds, peak
 
 
-def _run_builds(settings: Settings, runs: list[RunJob]) -> int:
+def _run_builds(settings: Settings, runs: list[RunJob], work: Work = execute_run) -> int:
+    """Run builds in worker processes; returns how many failed.
+
+    ``work`` runs one build in a worker; replaceable in tests.
+    """
     if not runs:
         return 0
     from src.core import warm_up
@@ -252,32 +275,10 @@ def _run_builds(settings: Settings, runs: list[RunJob]) -> int:
     os.environ.update(dict.fromkeys(_SINGLE_THREAD, "1"))
     failures = 0
     waiting = list(runs)
-    running: dict[Future[tuple[float, int]], RunJob] = {}
+    attempts: dict[str, int] = {}
     try:
-        with ProcessPoolExecutor(settings.workers, mp_context=get_context("spawn"),
-                                 max_tasks_per_child=1) as pool:
-            while waiting or running:
-                while waiting and len(running) < settings.workers:
-                    budget = settings.memory_bytes - sum(run.memory_bytes for run in running.values())
-                    position = next((i for i, run in enumerate(waiting) if run.memory_bytes <= budget), None)
-                    if position is None and not running:
-                        position = 0
-                    if position is None:
-                        break
-                    run = waiting.pop(position)
-                    _LOGGER.info("build %s %s: start", run.identity, _describe(run))
-                    running[pool.submit(execute_run, settings, run)] = run
-                done, _ = wait(running, return_when=FIRST_COMPLETED)
-                for future in done:
-                    run = running.pop(future)
-                    try:
-                        seconds, peak = future.result()
-                    except Exception:
-                        failures += 1
-                        _LOGGER.error("build %s failed:\n%s", run.identity, traceback.format_exc())
-                        continue
-                    _LOGGER.info("build %s: done in %.0f s, peak %.2f GB (estimate %.2f GB)",
-                                 run.identity, seconds, peak / 2**30, run.memory_bytes / 2**30)
+        while waiting:
+            failures += _run_pool(settings, waiting, attempts, work)
     finally:
         for name, value in saved.items():
             if value is None:
@@ -285,6 +286,65 @@ def _run_builds(settings: Settings, runs: list[RunJob]) -> int:
             else:
                 os.environ[name] = value
     return failures
+
+
+def _run_pool(settings: Settings, waiting: list[RunJob], attempts: dict[str, int], work: Work) -> int:
+    """Run waiting builds in one pool of workers until none is left or a worker dies.
+
+    When a worker dies the pool is unusable: the builds it was running go
+    back to ``waiting`` (or fail after their last attempt) and the caller
+    starts a new pool. Returns the number of builds that failed.
+    """
+    failures = 0
+    running: dict[Future[tuple[float, int]], RunJob] = {}
+    with ProcessPoolExecutor(settings.workers, mp_context=get_context("spawn"),
+                             max_tasks_per_child=1) as pool:
+        while waiting or running:
+            while waiting and len(running) < settings.workers:
+                budget = settings.memory_bytes - sum(run.memory_bytes for run in running.values())
+                position = next((i for i, run in enumerate(waiting) if run.memory_bytes <= budget), None)
+                if position is None and not running:
+                    position = 0
+                if position is None:
+                    break
+                run = waiting.pop(position)
+                attempts[run.identity] = attempts.get(run.identity, 0) + 1
+                attempt = attempts[run.identity]
+                _LOGGER.info("build %s %s: start%s", run.identity, _describe(run),
+                             f" (attempt {attempt})" if attempt > 1 else "")
+                running[pool.submit(work, settings, run)] = run
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            broken = False
+            for future in done:
+                run = running.pop(future)
+                try:
+                    seconds, peak = future.result()
+                except BrokenProcessPool:
+                    broken = True
+                    failures += _retry_or_fail(run, waiting, attempts)
+                    continue
+                except Exception:
+                    failures += 1
+                    _LOGGER.error("build %s failed:\n%s", run.identity, traceback.format_exc())
+                    continue
+                _LOGGER.info("build %s: done in %.0f s, peak %.2f GB (estimate %.2f GB)",
+                             run.identity, seconds, peak / 2**30, run.memory_bytes / 2**30)
+            if broken:
+                _LOGGER.warning("a worker process died; restarting the workers")
+                for run in running.values():
+                    failures += _retry_or_fail(run, waiting, attempts)
+                return failures
+    return failures
+
+
+def _retry_or_fail(run: RunJob, waiting: list[RunJob], attempts: dict[str, int]) -> int:
+    """Put a build lost with its worker back in front of the queue; 1 when it has no attempt left."""
+    if attempts[run.identity] >= _MAX_ATTEMPTS:
+        _LOGGER.error("build %s lost its worker %d times; giving up", run.identity, attempts[run.identity])
+        return 1
+    _LOGGER.warning("build %s lost its worker; it will run again", run.identity)
+    waiting.insert(0, run)
+    return 0
 
 
 def _report_pilot(settings: Settings, runs: tuple[RunJob, ...]) -> None:
@@ -311,19 +371,9 @@ def _peak_memory() -> int:
 def _environment(started: float) -> dict[str, Any]:
     return {
         "protocol_version": PROTOCOL_VERSION, "core_version": CORE_VERSION,
-        "code_revision": _code_revision(),
+        "code_revision": code_revision(),
         "libraries": {name: metadata.version(name) for name in _LIBRARIES},
         "python": platform.python_version(), "machine": f"{platform.system()} {platform.machine()}",
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "wall_seconds": time.perf_counter() - started,
     }
-
-
-def _code_revision() -> str:
-    try:
-        revision = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
-                               capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-    return revision.stdout.strip() + ("+modified" if dirty.stdout.strip() else "")
