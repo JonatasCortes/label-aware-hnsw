@@ -81,8 +81,9 @@ def entry_figure(context: Context) -> list[Path]:
     return save(figure, context, "F4_entry",
                 "F4. With the policy, the search enters the bottom layer closer to queries of rare classes",
                 "Rank: position of the entry node among the query's true neighbours (median over queries, mean over "
-                "builds, 95% interval). Dashed: how often the query's own nearest neighbour is of its class, the most "
-                "an entry node can reach. Faded: fewer than 30 queries.")
+                "builds, 95% interval). Dashed: how often the query's own nearest neighbour is of its class, for "
+                "reference; an entry node can exceed it, since it need not be the nearest. Faded: fewer than 30 "
+                "queries.")
 
 
 def _gain_curve(quality: Table, chosen: list[tuple[RunRecord, RunRecord]], group: str, beta: float,
