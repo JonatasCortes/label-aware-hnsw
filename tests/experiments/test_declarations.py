@@ -1,4 +1,4 @@
-"""The declarations in ``experiments/`` are the plan of PLANNING.md §5.6, and every name they use exists."""
+"""The declarations in ``experiments/`` are the plan of PROTOCOL.md §5, and every name they use exists."""
 
 from pathlib import Path
 from typing import cast
@@ -21,13 +21,16 @@ def experiments() -> dict[str, Experiment]:
 
 def test_the_plan_is_declared_in_priority_order(experiments: dict[str, Experiment]) -> None:
     assert [experiment.name for experiment in load_experiments(DECLARATIONS)] == [
-        "main_inaturalist", "order_policy", "imbalance_cifar100", "separation_synthetic",
-        "base_size_inaturalist", "classes_inaturalist", "order_index", "sensitivity_m"]
+        "fresh_inaturalist", "main_inaturalist", "main_places_lt", "order_policy", "policy_places_lt",
+        "imbalance_cifar100", "separation_synthetic", "base_size_inaturalist", "classes_inaturalist",
+        "order_index", "sensitivity_m"]
     builds = {name: len(experiment.builds()) for name, experiment in experiments.items()}
     assert builds == {"main_inaturalist": 35, "imbalance_cifar100": 150, "separation_synthetic": 100,
-                      "classes_inaturalist": 45, "base_size_inaturalist": 10, "order_policy": 0,
-                      "order_index": 12, "sensitivity_m": 12}
+                      "classes_inaturalist": 150, "base_size_inaturalist": 10, "order_policy": 0,
+                      "order_index": 40, "sensitivity_m": 40, "fresh_inaturalist": 30,
+                      "main_places_lt": 50, "policy_places_lt": 0}
     assert len(experiments["order_policy"].simulations()) == 450
+    assert len(experiments["policy_places_lt"].simulations()) == 50
     assert [name for name, experiment in experiments.items() if experiment.droppable] == ["sensitivity_m"]
 
 
@@ -35,7 +38,19 @@ def test_base_size_adds_no_build(experiments: dict[str, Experiment]) -> None:
     main = {build.build_key for build in experiments["main_inaturalist"].builds()}
     assert {build.build_key for build in experiments["base_size_inaturalist"].builds()} <= main
     unique = {build.build_key for experiment in experiments.values() for build in experiment.builds()}
-    assert len(unique) == 354
+    assert len(unique) == 595
+
+
+def test_round_2_uses_new_replicates_and_shares_streams_with_its_simulations(
+        experiments: dict[str, Experiment]) -> None:
+    fresh = {build.replicate for build in experiments["fresh_inaturalist"].builds()}
+    used_before = {build.replicate for build in experiments["main_inaturalist"].builds()}
+    assert fresh == set(range(10, 20)) and not fresh & used_before
+    builds = {(spec.replicate, spec.alpha, spec.max_neighbors, spec.order): spec.streams
+              for spec in experiments["main_places_lt"].builds()}
+    simulations = {(spec.replicate, spec.alpha, spec.max_neighbors, spec.order): spec.streams
+                   for spec in experiments["policy_places_lt"].simulations()}
+    assert builds == simulations
 
 
 def test_every_name_is_registered(experiments: dict[str, Experiment]) -> None:

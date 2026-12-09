@@ -1,6 +1,7 @@
 """Every number the experimental plan fixes in advance, and the versions that enter job identity.
 
-Values come from PLANNING.md (section in brackets). They are shared by every
+Values come from PLANNING.md (section in brackets); round 2 values from
+docs/PROTOCOL.md §9.2 and §10. They are shared by every
 experiment, by the execution (what to run and store) and by the analysis
 (how to aggregate and judge), so each number is written exactly once.
 """
@@ -52,8 +53,18 @@ FAMILY_LEVEL = 0.05
 RECALL_MARGIN = 0.005
 COST_MARGIN = 0.03
 
-# Hypotheses an experiment may address [4]; C1-C4 are the confirmatory family.
+# Hypotheses an experiment may address [4]; C1-C4 are the confirmatory family of round 1,
+# C5-C8 that of round 2.
 HYPOTHESES = frozenset({"M1", "M2", "M3", "M4", "M5", "M6",
                         "E0", "E1", "E2", "E3", "E4", "E5",
-                        "C1", "C2", "C3", "C4"})
+                        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"})
 CONFIRMATORY = ("C1", "C2", "C3", "C4")
+
+# Round 2 (PROTOCOL.md §9.2, §10): recall@1 at the cost of alpha = 0 with ef = 2, per-class mix,
+# superiority over a gain of 0.5 points; a test with fewer than 8 replicates having a value is
+# not evaluable (counted as not passed).
+ROUND_2 = ("C5", "C6", "C7", "C8")
+ROUND_2_K = 1
+ROUND_2_EF = 2
+ROUND_2_MARGIN = 0.005
+MIN_EVALUABLE_REPLICATES = 8

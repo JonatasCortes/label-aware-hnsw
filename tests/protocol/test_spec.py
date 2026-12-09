@@ -29,6 +29,18 @@ def test_expansion_covers_the_grid_and_pairs_replicates() -> None:
     assert len(simulation.simulations()) == 5 and simulation.builds() == ()
 
 
+def test_replicate_ranges_name_new_replicates_and_keep_counts_as_prefixes() -> None:
+    fresh = small_experiment(replicates={0.0: range(10, 13), 1.0: range(10, 12)}, pilot=(1.0,))
+    assert sorted({build.replicate for build in fresh.builds()}) == [10, 11, 12]
+    assert fresh.pilot_builds()[0].replicate == 10
+    counted = {build.key for build in small_experiment().builds()}
+    explicit = {build.key for build in small_experiment(replicates={0.0: range(3), 1.0: range(2)}).builds()}
+    assert counted == explicit  # a count and the range it stands for are the same runs
+    old = {build.key: build.streams for build in small_experiment().builds()}
+    extended = {build.key: build.streams for build in small_experiment(replicates={0.0: 10, 1.0: 10}).builds()}
+    assert old.items() <= extended.items()  # extending a count keeps every earlier run and its streams
+
+
 def test_builds_differing_only_in_measurements_share_the_index() -> None:
     full = small_experiment().builds()
     prefix = small_experiment(measurements=(Measurement(0.1, PREFIX_EF_GRID, controls=False),)).builds()
@@ -86,6 +98,8 @@ def test_keys_name_the_kind_of_run() -> None:
     {"hypotheses": ("X9",)},
     {"replicates": {1.5: 3}},
     {"replicates": {0.0: 0}},
+    {"replicates": {0.0: range(5, 5)}},
+    {"replicates": {0.0: range(0, 10, 2)}},
     {"name": "Bad-Name"},
     {"measurements": ()},
     {"kind": "simulation"},

@@ -2,6 +2,8 @@
 
 Droppable: if it is cut, efficacy conclusions are stated for M = 16 only
 (PLANNING.md §5.6); the order of execution puts it last.
+
+Round 1 ran 3 replicates; round 2 extends them to 10 (PROTOCOL.md §11).
 """
 
 from src.protocol import Condition, Experiment
@@ -12,7 +14,7 @@ EXPERIMENT = Experiment(
     hypotheses=("E4",),
     priority=6,
     conditions=(Condition("inaturalist"),),
-    replicates={0.0: 3, 1.0: 3},
+    replicates={0.0: 10, 1.0: 10},
     max_neighbors=(8, 32),
     droppable=True,
 )

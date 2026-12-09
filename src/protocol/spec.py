@@ -56,6 +56,11 @@ def _frozen_params(params: Mapping[str, object]) -> Params:
     return MappingProxyType(normalised)
 
 
+def replicate_range(declared: int | range) -> range:
+    """Return the replicates a declaration names: ``range(n)`` for a count ``n``, the range itself otherwise."""
+    return range(declared) if isinstance(declared, int) else declared
+
+
 @dataclass(frozen=True, eq=False)
 class Condition:
     """A dataset and the rows an experiment takes from it.
@@ -287,9 +292,11 @@ class Experiment:
         Lower runs first.
     conditions : tuple[Condition, ...]
         Datasets and selections.
-    replicates : Mapping[float, int]
-        Number of replicates for each ``alpha``; replicates are numbered from
-        0, so smaller counts are a prefix of larger ones and stay paired.
+    replicates : Mapping[float, int | range]
+        Replicates of each ``alpha``: a count ``n`` means replicates ``0`` to
+        ``n - 1``, so smaller counts are a prefix of larger ones and stay
+        paired; a ``range`` names other replicates, such as ``range(10, 20)``
+        for replicates never used before.
     kind : {"index", "simulation"}, default "index"
         Build indexes and search them, or only draw the layers of the policy.
     max_neighbors : tuple[int, ...], default (16,)
@@ -299,8 +306,8 @@ class Experiment:
     measurements : tuple[Measurement, ...], default (FULL,)
         Searches of each build; empty for a simulation.
     pilot : tuple[float, ...], default ()
-        ``alpha`` values run as pilot builds: replicate 0 of the first
-        condition, order and ``M``.
+        ``alpha`` values run as pilot builds: the first replicate of the
+        first condition, order and ``M``.
     droppable : bool, default False
         Whether the plan allows dropping the experiment when time runs out.
     """
@@ -310,7 +317,7 @@ class Experiment:
     hypotheses: tuple[str, ...]
     priority: int
     conditions: tuple[Condition, ...]
-    replicates: Mapping[float, int]
+    replicates: Mapping[float, int | range]
     kind: Kind = "index"
     max_neighbors: tuple[int, ...] = (DEFAULT_MAX_NEIGHBORS,)
     orders: tuple[str, ...] = ("random",)
@@ -331,9 +338,12 @@ class Experiment:
                 raise ValueError(f"invalid order name {order!r}.")
         if any(m < 2 for m in self.max_neighbors):
             raise ValueError("every M must be at least 2.")
-        replicates = {float(alpha): count for alpha, count in sorted(self.replicates.items())}
-        if any(not 0.0 <= alpha <= 1.0 for alpha in replicates) or any(c < 1 for c in replicates.values()):
-            raise ValueError("alpha must be in [0, 1] and replicate counts at least 1.")
+        replicates = {float(alpha): replicate_range(declared)
+                      for alpha, declared in sorted(self.replicates.items())}
+        if any(not 0.0 <= alpha <= 1.0 for alpha in replicates):
+            raise ValueError("alpha must be in [0, 1].")
+        if any(len(chosen) == 0 or chosen.start < 0 or chosen.step != 1 for chosen in replicates.values()):
+            raise ValueError("replicates must be a positive count or a non-empty range of indexes from 0, step 1.")
         object.__setattr__(self, "replicates", MappingProxyType(replicates))
         if self.kind == "simulation" and (self.measurements or self.pilot):
             raise ValueError("a simulation has no measurements and no pilot.")
@@ -372,14 +382,15 @@ class Experiment:
                      for condition, order, m, alpha, replicate in self.__grid())
 
     def pilot_builds(self) -> tuple[BuildSpec, ...]:
-        """Return the pilot builds: replicate 0 of the first grid cell, for each pilot ``alpha``."""
-        return tuple(BuildSpec(self.conditions[0], 0, float(alpha), self.max_neighbors[0],
-                               self.orders[0], self.measurements) for alpha in self.pilot)
+        """Return the pilot builds: the first replicate of the first grid cell, for each pilot ``alpha``."""
+        return tuple(BuildSpec(self.conditions[0], replicate_range(self.replicates[float(alpha)]).start,
+                               float(alpha), self.max_neighbors[0], self.orders[0], self.measurements)
+                     for alpha in self.pilot)
 
     def __grid(self) -> list[tuple[Condition, str, int, float, int]]:
         return [(condition, order, m, alpha, replicate)
                 for condition in self.conditions
                 for order in self.orders
                 for m in self.max_neighbors
-                for alpha, count in self.replicates.items()
-                for replicate in range(count)]
+                for alpha, declared in self.replicates.items()
+                for replicate in replicate_range(declared)]
