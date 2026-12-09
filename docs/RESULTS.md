@@ -33,7 +33,7 @@ Every effect is a **paired difference**: the index with `α > 0` minus HNSW (`α
 
 ### Round 1 — iNaturalist, replicates 0–9
 
-`α = 1` against HNSW, random order, `M = 16`, 10 paired replicates, Holm's correction over the four tests at a 5% family level. Figure F12, top four rows.
+`α = 1` against HNSW, random order, `M = 16`, 10 paired replicates, Holm's correction over the four tests at a 5% family level.
 
 | Test | Quantity | Estimate [95% CI] | Holm p | Decision |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ Every effect is a **paired difference**: the index with `α > 0` minus HNSW (`α
 
 ### Round 2 — new iNaturalist builds and Places-LT
 
-Registered after round 1, on data that played no part in choosing the quantity: recall@1 at the cost of HNSW with `ef = 2`, per class, `α = 1` against HNSW. Each test asks whether the gain is **larger than 0.5 points**, not just larger than zero. Holm's correction over the four. Figure F12, bottom four rows.
+Registered after round 1, on data that played no part in choosing the quantity: recall@1 at the cost of HNSW with `ef = 2`, per class, `α = 1` against HNSW. Each test asks whether the gain is **larger than 0.5 points**, not just larger than zero. Holm's correction over the four.
 
 | Test | Data | Queries | Estimate [95% CI] | Holm p | Decision |
 |---|---|---|---|---|---|
@@ -80,7 +80,7 @@ Every replicate of every test gains. The smallest single gains are +1.9 points i
 
 ### M1 — Promotion follows the formula: **holds**
 
-Slope of the promotion rate against class size, classes of at least 32 vectors (F1):
+Slope of the promotion rate against class size, classes of at least 32 vectors (`promotion`):
 
 | `α` | Target | iNaturalist | Places-LT |
 |---|---|---|---|
@@ -100,7 +100,7 @@ On Places-LT, layer 1 shrinks by 3.30% [2.31%, 4.27%] at `α = 1`, just beyond t
 
 ### M3 — Rare classes appear in the upper layers: **holds, up to the ceiling**
 
-Share of classes with at least one node in the layer (F2):
+Share of classes with at least one node in the layer (`layers`):
 
 | | `α = 0` | 0.25 | 0.5 | 0.75 | 1 | Ceiling |
 |---|---|---|---|---|---|---|
@@ -113,7 +113,7 @@ On iNaturalist the share of layer 1 that comes from classes of up to 15 vectors 
 
 ### M4 — Insertion order matters: **holds, strongly**
 
-Policy alone on iNaturalist labels, size of the upper layers against `α = 0` with the same order (F3):
+Policy alone on iNaturalist labels, size of the upper layers against `α = 0` with the same order (`order`):
 
 | Order | `α` | Layer 1, `M = 16` | Layer 2, `M = 16` | Layer 1, `M = 8` / `M = 32` |
 |---|---|---|---|---|
@@ -127,7 +127,7 @@ Policy alone on iNaturalist labels, size of the upper layers against `α = 0` wi
 
 ### M5 — Rare-class queries start closer: **holds**
 
-Tail queries, per class (F4):
+Tail queries, per class (`entry`):
 
 | | Median entry rank, `α = 0` → `α = 1` | Entry node in the query's class, `α = 0` → `α = 1` |
 |---|---|---|
@@ -138,7 +138,7 @@ Both change monotonically with `α`. For the largest classes the opposite happen
 
 ### M6 — The bottom layer is unchanged: **holds exactly**
 
-Per replicate, the mean in-degree of bottom-layer nodes is the same for every `α` to the third decimal, in every size range (F5). At most 1 of 437,513 nodes is unreachable in any build, for every `α`.
+Per replicate, the mean in-degree of bottom-layer nodes is the same for every `α` to the third decimal, in every size range (`graph`). At most 1 of 437,513 nodes is unreachable in any build, for every `α`.
 
 ---
 
@@ -146,7 +146,7 @@ Per replicate, the mean in-degree of bottom-layer nodes is the same for every `�
 
 ### E0 — There is room to improve: **holds**
 
-The gap between HNSW and a search started at the query's true nearest neighbour (F6, left), all queries:
+The gap between HNSW and a search started at the query's true nearest neighbour (`quality_cost`, left), all queries:
 
 | `ef` | 1 | 2 | 4 | 8 | 16 | 32 | 64 |
 |---|---|---|---|---|---|---|---|
@@ -157,7 +157,7 @@ Best entry reaches 100% recall@1 by construction, so the room is 52 points at `e
 
 ### E1 — Rare classes gain at equal cost: **holds, at small budgets**
 
-Tail queries, per class, `α = 1` (F6 middle, F7):
+Tail queries, per class, `α = 1` (`quality_cost` middle, `regimes`):
 
 | | Recall@1, budget `ef = 1` | Recall@1, budget `ef = 2` | Recall@10, budget `ef = 16` |
 |---|---|---|---|
@@ -167,11 +167,11 @@ Tail queries, per class, `α = 1` (F6 middle, F7):
 
 The gain falls with the budget and is close to zero beyond a cost of about 500 distance computations (`ef` ≈ 24 for recall@1). It rises with `α`: on iNaturalist, recall@1 of the tail at budget `ef = 1` gains +2.4, +4.2, +6.0 and +7.7 points for `α` = 0.25 to 1.
 
-F9 shows where it comes from: in rare classes, at `ef = 16`, the true neighbours of the query's class and those of other classes are both found more often, the former more. Entering the right region of the graph helps find every nearby neighbour.
+`embedding` shows where it comes from: in rare classes, at `ef = 16`, the true neighbours of the query's class and those of other classes are both found more often, the former more. Entering the right region of the graph helps find every nearby neighbour.
 
 ### E2 — Common classes pay; the net depends on the query mix: **holds**
 
-At `α = 1`, recall@1 at budget `ef = 2` (F8):
+At `α = 1`, recall@1 at budget `ef = 2` (`query_mix`):
 
 - Every class counted once (`β = 0`): +3.3 on iNaturalist, +2.8 on Places-LT.
 - Queries following the data (`β = 1`): −2.4 on iNaturalist, −3.3 on Places-LT.
@@ -181,7 +181,7 @@ The break-even mix lies between `β = 0.5` and `0.7` for recall@1 at `ef = 2`, a
 
 ### E3 — Imbalance and separation drive the effect: **holds**
 
-`α = 1`, recall@1 at budget `ef = 2`, all queries per class (F7, F10):
+`α = 1`, recall@1 at budget `ef = 2`, all queries per class (`regimes`, `conditions`):
 
 | Condition | Effect |
 |---|---|
@@ -195,7 +195,7 @@ Balanced data, the placebo, shows no effect: recall@10 changes by +0.01 points a
 
 ### E4 — Scale and `M`: described
 
-`α = 1`, recall@1 at budget `ef = 2`, all queries per class (F10):
+`α = 1`, recall@1 at budget `ef = 2`, all queries per class (`conditions`):
 
 - **Number of classes** (iNaturalist subsets, ~54 vectors per class): 30 classes +1.8 [−0.3, +3.9]; 100, +4.2; 300, +3.8; 1,000, +3.8; 3,000, +3.2; all 8,142, +3.3. The effect is present from 100 classes on and roughly constant; with 30 classes the base (~1,600 vectors) is too small for the upper layers to matter much.
 - **Base size** (all classes, part of the base inserted): 10%, +1.7; 30%, +2.5; 100%, +3.3. It grows with the base.
@@ -203,7 +203,7 @@ Balanced data, the placebo, shows no effect: recall@10 changes by +0.01 points a
 
 ### E5 — No hidden costs: **holds in random order, except a small search-cost rise; fails in skewed orders**
 
-`α = 1` against HNSW (F11):
+`α = 1` against HNSW (`costs`):
 
 | Condition | Build work | Upper-layer memory | Search cost to recall@10 = 0.95 |
 |---|---|---|---|
@@ -214,8 +214,11 @@ Balanced data, the placebo, shows no effect: recall@10 changes by +0.01 points a
 | iNaturalist, `M = 32` | +0.04% | +0.1% | +2.2% [+1.2, +3.3] |
 | iNaturalist, rare classes last | +2.0% | +55% | +4.2% [+3.0, +5.4] |
 | iNaturalist, one class at a time | +7.6% | +200% | +5.5% [+3.0, +8.0] |
+| CIFAR-100-LT, ratio 1 / 10 / 100 | +0.01% / −0.01% / −0.01% | +0.1% / −1.4% / −2.5% | −0.2% / +0.5% / +1.3% |
+| Synthetic, mixed / separated | +0.03% / +0.01% | −0.6% / −3.8% | +0.3% / +1.2% |
+| iNaturalist subsets, 30 to 3,000 classes | +0.03% to +0.12% | −1.9% to +0.6% | +2.2% to +3.8% |
 
-The number of layers does not change measurably in any condition: every interval contains zero. In random order the build and memory costs are negligible on every dataset. In the two skewed orders, the inflated upper layers (M4) cost real memory and build work.
+The number of layers does not change measurably in any condition: every interval contains zero. In random order build work is unchanged everywhere (within ±0.13%, ±0.43% for `M = 8`). The memory of the upper layers is unchanged on iNaturalist, and falls by up to 3.8% on the small datasets (section 5). In the two skewed orders, the inflated upper layers (M4) cost real memory and build work. The `costs` figure draws the first seven rows, with the two rounds of iNaturalist pooled (+0.09% build, +0.06% memory, +3.1% [+2.1, +4.2] search cost over 20 pairs).
 
 ---
 
@@ -223,11 +226,13 @@ The number of layers does not change measurably in any condition: every interval
 
 **The cap shrinks layer 1 on Places-LT.** With `α = 1` the policy wants each class to have the same expected number of nodes in layer 1: about 10.7 on Places-LT (3,906 nodes for 365 classes). The 32 classes with fewer vectors than that cannot supply them; each is fully promoted and the rest of its share is lost. The expected loss is 2.7% of layer 1; the measured loss is 3.3%. On iNaturalist the same target is 3.4 nodes per class, and the classes below it are few and small, so the loss is negligible. This is the *capping* property of LAHNSW.md §4.4 showing up at the level of a whole layer: when classes are few and the smallest are small, `α = 1` cannot keep layer sizes exactly.
 
+The small 100-class datasets show the same direction. At `α = 1`, the memory of the upper layers falls 2.5% on CIFAR-100-LT ratio 100 and 0.6% and 3.8% on the two synthetic sets, which share its class sizes; there, 6 classes are below the target of 6.8 nodes, which accounts for an expected 1.2%. CIFAR-100-LT ratio 10 falls 1.4% [0.2%, 2.6%] with no class below the target. Part of the shrinkage on small bases is therefore not explained by the cap; the online counts, which start from very few vectors, are the likely remainder, but it was not isolated.
+
 **At equal recall, queries that follow the data cost about 3% more.** The per-vector loss at equal cost (E2) also appears as cost: reaching recall@10 = 0.95 takes 2.9% more distance computations on iNaturalist [1.3%, 4.4%] and 1.0% on Places-LT. The interval on iNaturalist crosses the 3% margin, so this cost is not shown to be negligible.
 
 **Order distortion does not destroy the gain, but halves it with blocks.** With rare classes last the low-budget gain survives (+2.7 points, all queries per class), at +2% build work and +55% memory. With one class at a time it falls to +1.0 [−0.2, +2.1], and per-vector recall@10 loses −1.1 points.
 
-**Rare classes of Places-LT reach their own class more often than their nearest neighbour does.** At `α = 1` the descent ends in the query's class for 21–25% of tail queries, while only 14–24% of their nearest neighbours are of their class (F4). The upper layers now hold a node of nearly every rare class, so the descent often ends on one.
+**Rare classes of Places-LT reach their own class more often than their nearest neighbour does.** At `α = 1` the descent ends in the query's class for 21–25% of tail queries, while only 14–24% of their nearest neighbours are of their class (`entry`). The upper layers now hold a node of nearly every rare class, so the descent often ends on one.
 
 ---
 

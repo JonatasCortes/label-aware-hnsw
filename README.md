@@ -11,7 +11,7 @@ The experiments test whether this helps queries of rare classes at equal search 
 | [docs/LAHNSW.md](docs/LAHNSW.md) | The method, from nearest-neighbour search to HNSW to the label-aware HNSW, with worked examples |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | The study: question, expectations, datasets, experiments, metrics, statistics, and the confirmatory tests registered before their data existed |
 | [docs/RESULTS.md](docs/RESULTS.md) | What the study found: the confirmatory tests, every expectation, and the conclusions |
-| [docs/GRAPHICS.md](docs/GRAPHICS.md) | How to read each of the twelve figures |
+| [docs/GRAPHICS.md](docs/GRAPHICS.md) | How to read each of the eleven figures |
 | [docs/FUNCTIONING.md](docs/FUNCTIONING.md) | How the code works, from images to figures, and its optimisations |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Where everything is: directories, files, and which parts may import which |
 
@@ -83,7 +83,7 @@ Two safeguards may stop a run before it starts:
 ```
 python plot.py --list             # every analysis and whether its data are complete
 python plot.py                    # all analyses whose data are complete
-python plot.py F1_promotion confirmatory
+python plot.py promotion confirmatory
 python plot.py --format svg
 ```
 
