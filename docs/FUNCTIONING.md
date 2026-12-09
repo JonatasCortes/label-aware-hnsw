@@ -136,7 +136,7 @@ Each time it plans, the execution writes the plan to `results/plan.json`: the ex
 2. **Simulations** run next, also in the main process: each takes a fraction of a second.
 3. **Builds** run last, in parallel worker processes.
 
-Before starting, `run.py` refuses to run if any file that affects results (the library, the declarations, the pinned requirements) differs from the last commit, so every stored result can be traced to a commit. The commit, with a `+modified` mark when the check was overridden, is recorded in every manifest. The log is also written to `results/logs/`, and on macOS the computer is kept from sleeping while jobs remain.
+Before starting, `run.py` refuses to run if any file that affects results (the library, the declarations, the pinned requirements) differs from the last commit, so every stored result can be traced to a commit. The commit, with a `+modified` mark when the check was overridden, is recorded in every manifest. The log is also written to `results/logs/`, and on macOS the computer is kept from sleeping while jobs remain (on Linux it is not; README.md says how to prevent sleep there). The scheduler reads its peak memory with Python's `resource` module, which exists only on Unix, so the execution and analysis do not run natively on Windows (README.md, *Supported systems*).
 
 ### 4.2 A condition: the exact answers
 

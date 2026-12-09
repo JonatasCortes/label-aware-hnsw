@@ -18,20 +18,67 @@ The experiments test whether this helps queries of rare classes at equal search 
 ## Requirements
 
 - Python 3.14.
+- Git: `run.py` records the commit of the code in every result and refuses to run with uncommitted changes.
 - About 20 GB of free disk: 2 GB for the prepared datasets and their intermediate files, 14 GB for the results. The image archives are streamed and never stored.
 - A GPU helps preparation: Apple silicon (MPS) or CUDA is used when available, otherwise the CPU.
 - A network connection for preparation. iNaturalist streams about 130 GB, Places-LT about 27 GB.
 
-The study was run on an Apple silicon laptop under macOS. Elsewhere everything works the same, except that the computer is not kept awake during a run.
+## Supported systems
+
+| System | Status |
+|---|---|
+| macOS | Supported. The study was run on an Apple silicon laptop under macOS. |
+| Linux | Supported by the code (it handles the differences from macOS), but the study itself was not run on it. |
+| Windows | **Not supported natively.** The scheduler imports Python's `resource` module, which exists only on Unix, so `run.py`, `plot.py` and the tests stop at import with `ModuleNotFoundError: No module named 'resource'`. Only `prepare.py` would start. Use WSL 2, where everything works as on Linux. |
+
+The only behaviour that differs between macOS and Linux is sleep: on macOS, `run.py` keeps the computer awake while jobs remain; on Linux it does not, so prevent sleep yourself (see below).
 
 ## Setup
 
+All commands are run from the repository root.
+
+### macOS
+
+1. Install Python 3.14, from [python.org](https://www.python.org/downloads/) or with Homebrew (`brew install python@3.14`), and Git (`xcode-select --install` provides it).
+2. Create the environment and install the pinned dependencies:
+
+   ```
+   python3.14 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+
+3. Activate it in each new terminal: `source .venv/bin/activate`.
+
+Preparation uses the Apple silicon GPU (MPS) automatically. A run keeps the computer awake by itself (with `caffeinate`), but closing the lid on battery may still put it to sleep; keep it on power for long runs.
+
+### Linux
+
+1. Install Python 3.14 with its `venv` module, and Git. If the distribution does not package 3.14 yet, use [pyenv](https://github.com/pyenv/pyenv) or [uv](https://docs.astral.sh/uv/) (`uv python install 3.14`).
+2. Create the environment and install the pinned dependencies:
+
+   ```
+   python3.14 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+
+3. Activate it in each new terminal: `source .venv/bin/activate`.
+
+Preparation uses an NVIDIA GPU when PyTorch detects CUDA, otherwise the CPU. A run does not keep the computer awake; on a laptop or desktop, start it under `systemd-inhibit` so the system does not sleep while it lasts:
+
 ```
-python3.14 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+systemd-inhibit --what=sleep:idle python run.py
 ```
 
-The commands below assume the virtual environment is active (`source .venv/bin/activate`); otherwise replace `python` with `.venv/bin/python`.
+### Windows (through WSL 2)
+
+1. Install WSL 2 with an Ubuntu distribution: `wsl --install` in an administrator PowerShell, then restart.
+2. Open the Ubuntu terminal and follow the Linux steps above inside it.
+3. Clone the repository inside the Linux file system (for example under `~/`), not under `/mnt/c/`: the study writes many small files, and access to the Windows drive from WSL is much slower.
+4. WSL cannot keep Windows awake: in Windows' power settings, set sleep to *Never* while a run lasts.
+
+An NVIDIA GPU is visible inside WSL 2 when the Windows NVIDIA driver is installed; otherwise preparation uses the CPU.
+
+The commands below assume the virtual environment is active; otherwise replace `python` with `.venv/bin/python`.
 
 ## Running the study
 
