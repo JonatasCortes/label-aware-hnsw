@@ -211,8 +211,12 @@ def order_figure(context: Context) -> list[Path]:
 def graph_figure(context: Context) -> list[Path]:
     """F5: mean in-degree of layer-0 nodes per size range and alpha, with the count of unreachable nodes."""
     graph = context.table("graph").where(run=[run.identity for run in context.runs(MAIN)], fraction=1.0)
-    ranges, position = range_positions(graph.unique("group"))
     alphas = graph.unique("alpha")
+    # Intermediate α have fewer replicates; averaging each α over its own would show replicate
+    # differences as α differences, so only the replicates every α has are drawn.
+    shared = set.intersection(*(set(graph.where(alpha=alpha)["replicate"].tolist()) for alpha in alphas))
+    graph = graph.where(replicate=sorted(shared))
+    ranges, position = range_positions(graph.unique("group"))
     figure, axes = panels(1, 1, width=6.0, height=2.8)
     ax = axes[0][0]
     for index, alpha in enumerate(alphas):
@@ -229,5 +233,6 @@ def graph_figure(context: Context) -> list[Path]:
     unreachable = whole["unreachable"] * whole["nodes"]
     return save(figure, context, "F5_graph",
                 "F5. The bottom layer is unchanged: every class keeps the same number of incoming links",
-                f"Layer 0 of every build, by class size. Nodes that no search can reach: at most "
+                f"Layer 0 of the {len(shared)} replicates built with every α, by class size. Nodes that no search "
+                f"can reach: at most "
                 f"{int(round(float(unreachable.max())))} of {int(whole['nodes'].max()):,} in any build, for every α.")
