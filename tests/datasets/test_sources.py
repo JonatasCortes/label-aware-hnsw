@@ -21,7 +21,7 @@ def write_fake_cifar_embeddings(data_dir: Path) -> None:
 
 
 def test_every_source_is_found() -> None:
-    assert set(source_names()) == {"cifar100", "inaturalist", "synthetic"}
+    assert set(source_names()) == {"cifar100", "inaturalist", "places_lt", "synthetic"}
 
 
 def test_cifar_is_prepared_from_stored_embeddings(tmp_path: Path) -> None:

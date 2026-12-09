@@ -71,21 +71,24 @@ class ResumableHttpStream(io.RawIOBase):
         after every successful read.
     sleep : Callable[[float], None], default time.sleep
         Waits between attempts. Replaceable in tests.
+    start : int, default 0
+        Byte of the file where reading begins, so several streams can read
+        different parts of the same file at the same time.
     """
 
     def __init__(self, url: str, size: int, max_retries: int = 30,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, start: int = 0) -> None:
         super().__init__()
         self._url = url
         self._size = size
         self._max_retries = max_retries
         self._sleep = sleep
-        self._position = 0
+        self._position = start
         self._response: http.client.HTTPResponse | None = None
 
     @property
     def position(self) -> int:
-        """Bytes read so far."""
+        """Byte of the file that the next read returns."""
         return self._position
 
     @property
