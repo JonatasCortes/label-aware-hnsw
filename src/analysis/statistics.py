@@ -88,9 +88,15 @@ def one_sided_bound(summary: Paired, level: float, lower: bool = True) -> float:
     return summary.mean - half if lower else summary.mean + half
 
 
-def superiority(summary: Paired, greater: bool = True) -> float:
-    """One-sided paired t-test of ``D̄`` against 0; returns the p-value."""
-    return _one_sided(summary, 0.0, greater)
+def superiority(summary: Paired, greater: bool = True, margin: float = 0.0) -> float:
+    """One-sided paired t-test; returns the p-value.
+
+    With ``margin = 0`` the null hypothesis is ``mean <= 0`` (or ``>= 0``
+    when ``greater`` is false). A positive margin tests superiority over a
+    relevant gain: ``H0: mean <= margin``, so passing means the gain exceeds
+    the margin, not merely zero.
+    """
+    return _one_sided(summary, margin if greater else -margin, greater)
 
 
 def non_inferiority(summary: Paired, margin: float) -> float:

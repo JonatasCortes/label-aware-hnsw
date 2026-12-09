@@ -44,6 +44,12 @@ def test_threshold_and_power(sd: float, count: int, threshold: float, effect: fl
 def test_one_sided_tests() -> None:
     gain = paired(with_moments(0.01, 0.004, 10))
     assert superiority(gain) < 0.001 and superiority(gain, greater=False) > 0.999
+    # A gain of 1 point with s_D = 0.4 points clears a 0.5-point margin; one of 0.6 points does not.
+    assert superiority(gain, margin=0.005) < 0.01
+    assert superiority(paired(with_moments(0.006, 0.004, 10)), margin=0.005) > 0.2
+    # Testing against a margin is testing the differences minus the margin against zero.
+    values = with_moments(0.01, 0.004, 10)
+    assert superiority(paired(values), margin=0.005) == pytest.approx(superiority(paired(values - 0.005)))
     assert non_inferiority(paired(with_moments(-0.001, 0.002, 10)), 0.005) < 0.001
     assert non_inferiority(paired(with_moments(-0.006, 0.002, 10)), 0.005) > 0.5
     assert equivalence(paired(with_moments(0.0, 0.005, 10)), 0.03) < 0.001

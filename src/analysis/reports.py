@@ -3,10 +3,12 @@
 ``confirmatory.md`` holds the single table of PLANNING.md §8 (C1-C4:
 estimate, interval, adjusted p-value, decision, margin), the power of the
 design at the observed spread (§9.6), the manipulation check M1 (§4.3) and
-the descriptive per-class analyses (§9.7). ``experiments.md`` reports, for
-every complete experiment, the paired effects of each ``alpha`` against
-``alpha = 0`` with intervals and their practical relevance; it never states
-significance for exploratory results.
+the descriptive per-class analyses (§9.7). ``confirmatory_round_2.md`` holds
+the second family, C5-C8 (PROTOCOL.md §9.2), with the quantities estimated
+alongside and the manipulation check on Places-LT. ``experiments.md``
+reports, for every complete experiment, the paired effects of each ``alpha``
+against ``alpha = 0`` with intervals and their practical relevance; it never
+states significance for exploratory results.
 """
 
 import math
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.analysis.aggregation import ALL, MACRO, MICRO, TAIL
+from src.analysis.aggregation import ALL, MACRO, MICRO, TAIL, range_names
 from src.analysis.analyses import Context, register
 from src.analysis.contrasts import difference, matched_cost, per_class
 from src.analysis.load import ConditionData, RunRecord, pairs, read_condition, read_promoted, read_top_layers
@@ -26,10 +28,15 @@ from src.analysis.statistics import (Paired, class_bootstrap, detectable_effect,
 from src.analysis.structure import inside_band, promoted_per_class
 from src.analysis.tables import Table
 from src.protocol.constants import (CONFIRMATORY, CONFIRMATORY_EF, CONFIRMATORY_K, COST_MARGIN,
-                                    DEFAULT_MAX_NEIGHBORS, FAMILY_LEVEL, RECALL_MARGIN)
+                                    DEFAULT_MAX_NEIGHBORS, FAMILY_LEVEL, MIN_EVALUABLE_REPLICATES,
+                                    RECALL_MARGIN, ROUND_2, ROUND_2_EF, ROUND_2_K, ROUND_2_MARGIN)
 
 MAIN = "main_inaturalist"
 POLICY = "order_policy"
+FRESH = "fresh_inaturalist"
+PLACES = "main_places_lt"
+PLACES_POLICY = "policy_places_lt"
+LARGEST = range_names()[-1]
 _POINTS = 100.0
 _UNDERPOWERED_SD = 0.0045
 
@@ -83,14 +90,14 @@ def _log_rank(value: float) -> str:
     return f"{value:+.3f}"
 
 
-def confirmatory_pairs(context: Context) -> list[tuple[RunRecord, RunRecord]]:
-    """The ``alpha = 1`` against ``alpha = 0`` pairs of the main experiment."""
-    return pairs(run for run in context.runs(MAIN) if run.alpha in (0.0, 1.0))
+def confirmatory_pairs(context: Context, experiment: str = MAIN, alpha: float = 1.0) -> list[tuple[RunRecord, RunRecord]]:
+    """The ``alpha`` against ``alpha = 0`` pairs of an experiment (by default, α = 1 in the main one)."""
+    return pairs(run for run in context.runs(experiment) if run.alpha in (0.0, alpha))
 
 
-def confirmatory_tests(context: Context) -> list[Test]:
-    """Compute C1-C4 (PLANNING.md §4.3, §9.3) on the main experiment."""
-    chosen = confirmatory_pairs(context)
+def confirmatory_tests(context: Context, experiment: str = MAIN) -> list[Test]:
+    """Compute C1-C4 (PLANNING.md §4.3, §9.3) on the main experiment, or estimate them on another."""
+    chosen = confirmatory_pairs(context, experiment)
     quality = context.table("quality")
     c1 = difference(context.table("entry"), chosen, "median_log_rank", fraction=1.0, group=TAIL, beta=MACRO)
     c2 = matched_cost(quality, chosen, fraction=1.0, k=CONFIRMATORY_K, ef_ref=CONFIRMATORY_EF, group=TAIL,
@@ -159,10 +166,11 @@ def confirmatory_report(context: Context) -> list[Path]:
     return [path]
 
 
-def _manipulation_check(context: Context) -> list[str]:
+def _manipulation_check(context: Context, build_experiment: str = MAIN,
+                        simulation_experiment: str = POLICY) -> list[str]:
     """M1: elasticity against -alpha, and agreement of built layers with the simulated ones."""
-    builds = context.runs(MAIN)
-    simulations = [run for run in context.runs(POLICY, "simulation")
+    builds = context.runs(build_experiment)
+    simulations = [run for run in context.runs(simulation_experiment, "simulation")
                    if run.order == "random" and run.max_neighbors == DEFAULT_MAX_NEIGHBORS]
     policy = context.table("policy")
     lines = ["## Manipulation check M1 (not part of the family)", "",
@@ -239,12 +247,121 @@ def _per_class(context: Context) -> list[str]:
             "never used for decisions."]
 
 
+@dataclass(frozen=True)
+class RoundTwoTest:
+    """One test of the second confirmatory family.
+
+    Attributes
+    ----------
+    name : str
+        ``"C5"`` to ``"C8"``.
+    data : str
+        Experiment whose builds it uses.
+    group : str
+        Queries: all or the tail.
+    differences : Table
+        One paired difference per replicate (``difference`` column).
+    summary : Paired
+        Summary over the replicates with a value.
+    p_value : float
+        Unadjusted one-sided p-value against the margin; ``nan`` when not evaluable.
+    """
+
+    name: str
+    data: str
+    group: str
+    differences: Table
+    summary: Paired
+    p_value: float
+
+    @property
+    def evaluable(self) -> bool:
+        """Whether enough replicates have a value (PROTOCOL.md §10, rule 2)."""
+        return self.summary.count >= MIN_EVALUABLE_REPLICATES
+
+
+def _low_budget(context: Context, chosen: list[tuple[RunRecord, RunRecord]], group: str, beta: float) -> Table:
+    """Recall@1 at the cost of α = 0 with ef = 2 (the quantity of C5-C8) for any group and weighting."""
+    return matched_cost(context.table("quality"), chosen, fraction=1.0, k=ROUND_2_K, ef_ref=ROUND_2_EF,
+                        group=group, beta=beta)
+
+
+def round_2_tests(context: Context) -> list[RoundTwoTest]:
+    """Compute C5-C8 (PROTOCOL.md §9.2): α = 1 against α = 0, superiority over a 0.5-point gain."""
+    tests: list[RoundTwoTest] = []
+    for name, (experiment, group) in zip(ROUND_2, ((FRESH, ALL), (FRESH, TAIL), (PLACES, ALL), (PLACES, TAIL)),
+                                         strict=True):
+        differences = _low_budget(context, confirmatory_pairs(context, experiment), group, MACRO)
+        summary = paired(differences["difference"])
+        evaluable = summary.count >= MIN_EVALUABLE_REPLICATES
+        p_value = superiority(summary, margin=ROUND_2_MARGIN) if evaluable else math.nan
+        tests.append(RoundTwoTest(name, experiment, group, differences, summary, p_value))
+    return tests
+
+
+@register("confirmatory_round_2", "Confirmatory tests C5-C8 with Holm's correction, estimates alongside, M1 on Places-LT",
+          ("C5", "C6", "C7", "C8", "M1"), (FRESH, PLACES, PLACES_POLICY))
+def round_2_report(context: Context) -> list[Path]:
+    """Write ``reports/confirmatory_round_2.md``."""
+    tests = round_2_tests(context)
+    adjusted, significant = holm(np.array([test.p_value for test in tests]), FAMILY_LEVEL)
+    margin = _points(ROUND_2_MARGIN)
+    lines = ["# Confirmatory tests, round 2", "",
+             f"α = 1 against α = 0, paired by replicate. Quantity: recall@{ROUND_2_K} at the cost of α = 0 with "
+             f"ef = {ROUND_2_EF}, per-class mix (every class counts equally). Each test is superiority over a gain "
+             f"of {margin[1:]}: passing means the gain is larger than that, not merely larger than zero. Holm's "
+             f"procedure over {', '.join(ROUND_2)} at family level {FAMILY_LEVEL}. A test with fewer than "
+             f"{MIN_EVALUABLE_REPLICATES} replicates having a value is not evaluable and counts as not passed.",
+             "", "| Test | Data | Queries | Replicates with a value | Estimate | 95% CI | s_D | p | Holm p | Decision |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for test, adjusted_p, passed in zip(tests, adjusted, significant, strict=True):
+        summary = test.summary
+        if not test.evaluable:
+            decision = "not evaluable (not passed)"
+        else:
+            decision = f"gain above {margin[1:]}" if passed else f"gain above {margin[1:]} not shown"
+        lines.append(f"| {test.name} | {test.data} | {test.group} | {summary.count} of {len(test.differences)} | "
+                     f"{_points(summary.mean)} | [{_points(summary.low)}, {_points(summary.high)}] | "
+                     f"{summary.sd * _POINTS:.2f} pt | {_p(test.p_value)} | {_p(float(adjusted_p))} | {decision} |")
+    lines += ["", "## Estimated alongside (no tests)", "",
+              "Same quantity and cost point. The per-vector mix weighs classes by their size, and the "
+              f"{LARGEST} range holds the largest classes: both show what the common classes pay.", "",
+              "| Data | α | Queries | Mix | Replicates | Mean [95% CI] |", "|---|---|---|---|---|---|"]
+    for experiment, alphas in ((FRESH, (1.0, 0.5)), (PLACES, (1.0, 0.5))):
+        for alpha in alphas:
+            chosen = confirmatory_pairs(context, experiment, alpha)
+            for group, beta, mix in ((ALL, MACRO, "per class"), (TAIL, MACRO, "per class"),
+                                     (ALL, MICRO, "per vector"), (LARGEST, MACRO, "per class")):
+                summary = paired(_low_budget(context, chosen, group, beta)["difference"])
+                lines.append(f"| {experiment} | {alpha:g} | {group} | {mix} | {summary.count} of {len(chosen)} | "
+                             f"{_cell(summary, _points)} |")
+    lines += ["", "## Round 1 quantities on Places-LT (estimates, no tests)", "",
+              "| Quantity | Replicates | Mean [95% CI] | Relevance |", "|---|---|---|---|"]
+    for test in confirmatory_tests(context, PLACES):
+        summary = test.summary
+        bound = {"C2": RECALL_MARGIN, "C3": RECALL_MARGIN, "C4": math.log(1 + COST_MARGIN)}.get(test.name)
+        verdict = relevance(summary.low, summary.high, bound) if bound is not None else "-"
+        lines.append(f"| {test.name}: {test.quantity} | {summary.count} of {len(test.differences)} | "
+                     f"{_cell(summary, test.show)} | {verdict} |")
+    lines += ["", *_manipulation_check(context, PLACES, PLACES_POLICY)]
+    path = context.output("reports", "confirmatory_round_2", "md")
+    path.write_text("\n".join(lines) + "\n")
+    return [path]
+
+
+def _p(value: float) -> str:
+    return "-" if math.isnan(value) else f"{value:.4f}"
+
+
 @register("experiments", "Paired effects of every complete experiment, with intervals and relevance",
           ("E0", "E1", "E2", "E3", "E4", "E5", "M2", "M4"), ())
 def experiments_report(context: Context) -> list[Path]:
     """Write ``reports/experiments.md``: one section per experiment."""
     lines = ["# Experiments", "", "Paired differences against α = 0 of the same replicate: mean [95% CI] over "
-             "replicates. Exploratory: no p-values; relevance against 0.5 points of recall and 3% of cost.", ""]
+             "replicates. Exploratory: no p-values; relevance against 0.5 points of recall and 3% of cost. "
+             "B is the number of paired replicates; a cell marked (n = ...) has a value for fewer of them, because "
+             "the reference cost lies outside the measured curve of α (never extrapolated) or the group is empty.",
+             ""]
     for name, experiment in context.catalogue.experiments.items():
         lines += [f"## {name}", "", experiment.question, ""]
         missing = context.catalogue.missing([name])
@@ -259,15 +376,25 @@ def experiments_report(context: Context) -> list[Path]:
     return [path]
 
 
-def _cell(summary: Paired, show: Callable[[float], str]) -> str:
-    return f"{show(summary.mean)} [{show(summary.low)}, {show(summary.high)}]"
+def _cell(summary: Paired, show: Callable[[float], str], replicates: int | None = None) -> str:
+    """Mean and interval; with ``replicates``, notes when fewer of them have a value."""
+    if summary.count == 0:
+        return "no value"
+    if summary.count == 1:
+        text = f"{show(summary.mean)} (one value, no interval)"
+    else:
+        text = f"{show(summary.mean)} [{show(summary.low)}, {show(summary.high)}]"
+    if replicates is not None and summary.count < replicates:
+        text += f" (n = {summary.count})"
+    return text
 
 
 def _index_section(context: Context, name: str, fractions: tuple[float, ...]) -> list[str]:
     quality, entry, builds = context.table("quality"), context.table("entry"), context.table("builds")
     lines = ["| Condition | Order | M | Fraction | α | B | Δ recall@10 tail macro | relevance | "
-             "Δ recall@10 micro | Δ recall@1 tail macro (ef_ref 1) | Δ median log rank, tail | Build cost |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "Δ recall@10 micro | Δ recall@1 tail macro (ef_ref 1) | Δ recall@1 all macro (ef_ref 2) | "
+             "Δ median log rank, tail | Build cost |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     all_pairs = pairs(context.runs(name))
     groups: dict[tuple[str, str, int, float], list[tuple[RunRecord, RunRecord]]] = {}
     for pair in all_pairs:
@@ -281,13 +408,17 @@ def _index_section(context: Context, name: str, fractions: tuple[float, ...]) ->
                                         group=ALL, beta=MICRO)["difference"])
             low_budget = paired(matched_cost(quality, chosen, fraction=fraction, k=1, ef_ref=1, group=TAIL,
                                              beta=MACRO)["difference"])
+            round_2 = paired(matched_cost(quality, chosen, fraction=fraction, k=ROUND_2_K, ef_ref=ROUND_2_EF,
+                                          group=ALL, beta=MACRO)["difference"])
             rank = paired(difference(entry, chosen, "median_log_rank", fraction=fraction, group=TAIL,
                                      beta=MACRO)["difference"])
             cost = paired(difference(builds, chosen, "distance_computations", log_ratio=True)["difference"])
-            lines.append(f"| {label} | {order} | {max_neighbors} | {fraction:g} | {alpha:g} | {tail.count} | "
-                         f"{_cell(tail, _points)} | {relevance(tail.low, tail.high, RECALL_MARGIN)} | "
-                         f"{_cell(micro, _points)} | {_cell(low_budget, _points)} | {_cell(rank, _log_rank)} | "
-                         f"{_cell(cost, _percent)} |")
+            count = len(chosen)
+            lines.append(f"| {label} | {order} | {max_neighbors} | {fraction:g} | {alpha:g} | {count} | "
+                         f"{_cell(tail, _points, count)} | {relevance(tail.low, tail.high, RECALL_MARGIN)} | "
+                         f"{_cell(micro, _points, count)} | {_cell(low_budget, _points, count)} | "
+                         f"{_cell(round_2, _points, count)} | {_cell(rank, _log_rank, count)} | "
+                         f"{_cell(cost, _percent, count)} |")
     return lines
 
 
@@ -311,6 +442,7 @@ def _simulation_section(context: Context, name: str) -> list[str]:
                           for layer in (0, 1)]
                 slope = paired(np.array([by_key[run.pair_key + (alpha,)][2] for run in chosen]))
                 first, second = (paired(np.log(np.array(values))) for values in ratios)
-                lines.append(f"| {order} | {max_neighbors} | {alpha:g} | {len(chosen)} | {_cell(first, _percent)} | "
-                             f"{_cell(second, _percent)} | {slope.mean:+.3f} [{slope.low:+.3f}, {slope.high:+.3f}] |")
+                count = len(chosen)
+                lines.append(f"| {order} | {max_neighbors} | {alpha:g} | {count} | {_cell(first, _percent, count)} | "
+                             f"{_cell(second, _percent, count)} | {_cell(slope, _log_rank, count)} |")
     return lines
