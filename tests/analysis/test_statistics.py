@@ -1,4 +1,4 @@
-"""Statistics of PLANNING.md §9 against the worked examples of the plan."""
+"""Statistics of PROTOCOL.md §8 against its worked examples."""
 
 import math
 

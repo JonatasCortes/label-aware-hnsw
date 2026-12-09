@@ -1,6 +1,6 @@
 """Text reports: the confirmatory tests with the manipulation check, and every experiment's paired effects.
 
-``confirmatory.md`` holds the single table of PLANNING.md §8 (C1-C4:
+``confirmatory.md`` holds the single table of PROTOCOL.md §9.1 (C1-C4:
 estimate, interval, adjusted p-value, decision, margin), the power of the
 design at the observed spread (§9.6), the manipulation check M1 (§4.3) and
 the descriptive per-class analyses (§9.7). ``confirmatory_round_2.md`` holds
@@ -96,7 +96,7 @@ def confirmatory_pairs(context: Context, experiment: str = MAIN, alpha: float = 
 
 
 def confirmatory_tests(context: Context, experiment: str = MAIN) -> list[Test]:
-    """Compute C1-C4 (PLANNING.md §4.3, §9.3) on the main experiment, or estimate them on another."""
+    """Compute C1-C4 (PROTOCOL.md §9.1) on the main experiment, or estimate them on another."""
     chosen = confirmatory_pairs(context, experiment)
     quality = context.table("quality")
     c1 = difference(context.table("entry"), chosen, "median_log_rank", fraction=1.0, group=TAIL, beta=MACRO)
@@ -141,12 +141,12 @@ def confirmatory_report(context: Context) -> list[Path]:
         if missing:
             lines.append(f"\n{test.name}: {missing} of {len(test.differences)} replicates have no value (the "
                          "reference cost lies outside the curve of α = 1, which is never extrapolated).")
-    lines += ["", "## Practical relevance (PLANNING.md §9.5)", ""]
+    lines += ["", "## Practical relevance (PROTOCOL.md §8.5)", ""]
     for test, margin in ((tests[1], RECALL_MARGIN), (tests[2], RECALL_MARGIN), (tests[3], math.log(1 + COST_MARGIN))):
         summary = test.summary
         lines.append(f"- {test.name}: {relevance(summary.low, summary.high, margin)} "
                      f"(d_z = {summary.effect:.2f}, α = 1 better in {summary.positive:.0%} of replicates).")
-    lines += ["", "## Power at the observed spread (PLANNING.md §9.6)", "",
+    lines += ["", "## Power at the observed spread (PROTOCOL.md §8.6)", "",
               "| Test | s_D | Significance threshold | Effect detected with 80% power |", "|---|---|---|---|"]
     strictest = FAMILY_LEVEL / len(tests)
     for test in tests[1:3]:
@@ -238,7 +238,7 @@ def _per_class(context: Context) -> list[str]:
     log_sizes = np.log(sizes)
     slopes = paired(np.array([weighted_slope(log_sizes, row, np.ones_like(row)) for row in differences]))
     low, high = class_bootstrap(differences, np.ones(differences.shape[1]))
-    return ["## Per-class analyses (descriptive, PLANNING.md §9.7)", "",
+    return ["## Per-class analyses (descriptive, PROTOCOL.md §8.7)", "",
             f"- Slope of the per-class change in recall@{CONFIRMATORY_K} at ef = {CONFIRMATORY_EF} against ln n_c, "
             f"per build, then over builds: {slopes.mean * _POINTS:+.3f} pt per unit of ln n_c "
             f"[{slopes.low * _POINTS:+.3f}, {slopes.high * _POINTS:+.3f}] (negative: rarer classes gain more).",

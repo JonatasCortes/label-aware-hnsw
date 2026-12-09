@@ -7,7 +7,7 @@ controls are grey and black dashed lines; differences use a blue (gain) to
 red (loss) diverging map with a grey midpoint; unordered categories
 (insertion orders, aggregates) take the first three categorical hues in a
 fixed order. Values computed from fewer than 30 queries in a build are drawn
-faded (PLANNING.md §7.4).
+faded.
 
 Every figure has a title and a line saying how to read it; legends sit
 outside the plotting area so they never hide data; logarithmic axes are

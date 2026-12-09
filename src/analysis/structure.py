@@ -1,4 +1,4 @@
-"""Metrics of the index structure: layers by class, and the layer-0 graph (PLANNING.md §7.1, §7.3).
+"""Metrics of the index structure: layers by class, and the layer-0 graph (PROTOCOL.md §7.1; M6 in §3.1).
 
 They take the top layer of every node with its class (from a build), or the
 promoted nodes per class and layer (from a simulation of the policy alone).
@@ -44,7 +44,7 @@ def promoted_per_class(labels: NDArray[np.integer], top_layers: NDArray[np.integ
 
 
 def intended(sizes: NDArray[np.integer], alpha: float, max_neighbors: int, layer: int) -> NDArray[float64]:
-    """Expected promoted nodes per class to layer ``>= l`` with the final class sizes (PLANNING.md §3.2).
+    """Expected promoted nodes per class to layer ``>= l`` with the final class sizes (LAHNSW.md §4.3).
 
     Notes
     -----
@@ -119,7 +119,7 @@ def elasticity(sizes: NDArray[np.integer], promoted: NDArray[np.integer]) -> flo
     high ``alpha``) do not need ``ln 0``: each bin's rate is its promoted
     nodes over its nodes, placed at the size-weighted mean ``ln n_c``. The
     fit is weighted least squares with weights equal to the bin's nodes,
-    as for per-class weights ``n_c`` (PLANNING.md §7.1).
+    as for per-class weights ``n_c`` (PROTOCOL.md §7.1).
     """
     keep = sizes >= ELASTICITY_MIN_CLASS_SIZE
     counts = sizes[keep].astype(float64)
@@ -245,5 +245,5 @@ def graph_by_range(sizes: NDArray[np.integer], in_degree: NDArray[np.integer], u
 
 
 def upper_memory(top_layers: NDArray[np.integer], max_neighbors: int) -> int:
-    """Bytes of the upper-layer links: ``Σ_i top_i · M · 4`` (PLANNING.md §6.3)."""
+    """Bytes of the upper-layer links: ``Σ_i top_i · M · 4`` (PROTOCOL.md §7.4)."""
     return int(top_layers.astype(int64).sum()) * max_neighbors * _BYTES_PER_LINK

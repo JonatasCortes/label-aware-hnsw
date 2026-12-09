@@ -1,4 +1,4 @@
-"""Statistics over builds: paired differences, intervals, tests, Holm, relevance, power (PLANNING.md §9).
+"""Statistics over builds: paired differences, intervals, tests, Holm, relevance, power (PROTOCOL.md §8).
 
 The experimental unit is the build. Every function here takes one number per
 replicate (a paired difference ``D_s = estimate(alpha, s) - estimate(0, s)``,
@@ -55,7 +55,7 @@ class Paired:
 
 
 def paired(differences: NDArray[np.floating], level: float = 0.95) -> Paired:
-    """Summarise paired differences with a two-sided t interval (PLANNING.md §9.2).
+    """Summarise paired differences with a two-sided t interval (PROTOCOL.md §8.2).
 
     Missing values (``nan``) are dropped. With fewer than two values the
     spread and the interval are ``nan``.
@@ -124,7 +124,7 @@ def _one_sided(summary: Paired, null: float, greater: bool) -> float:
 
 
 def holm(p_values: NDArray[np.floating], level: float) -> tuple[NDArray[float64], NDArray[np.bool_]]:
-    """Holm's step-down procedure (PLANNING.md §9.4).
+    """Holm's step-down procedure (PROTOCOL.md §8.4).
 
     Parameters
     ----------
@@ -154,7 +154,7 @@ def holm(p_values: NDArray[np.floating], level: float) -> tuple[NDArray[float64]
 
 
 def relevance(low: float, high: float, margin: float) -> str:
-    """Judge an interval against a margin of practical relevance (PLANNING.md §9.5).
+    """Judge an interval against a margin of practical relevance (PROTOCOL.md §8.5).
 
     Returns
     -------
@@ -180,7 +180,7 @@ def significance_threshold(sd: float, count: int, level: float) -> float:
 
 
 def detectable_effect(sd: float, count: int, level: float, power: float = 0.80) -> float:
-    """Effect detected with the given power: ``(t(1-a, B-1) + t(power, B-1)) s_D / √B`` (PLANNING.md §9.6)."""
+    """Effect detected with the given power: ``(t(1-a, B-1) + t(power, B-1)) s_D / √B`` (PROTOCOL.md §8.6)."""
     return (t_quantile(1 - level, count - 1) + t_quantile(power, count - 1)) * sd / math.sqrt(count)
 
 
@@ -197,7 +197,7 @@ def weighted_slope(x: NDArray[np.floating], y: NDArray[np.floating], weights: ND
 
 def class_bootstrap(differences: NDArray[np.floating], weights: NDArray[np.floating], level: float = 0.95,
                     seed: int = 0) -> tuple[float, float]:
-    """Descriptive interval of an aggregate when the classes are resampled (PLANNING.md §9.7).
+    """Descriptive interval of an aggregate when the classes are resampled (PROTOCOL.md §8.7).
 
     Parameters
     ----------

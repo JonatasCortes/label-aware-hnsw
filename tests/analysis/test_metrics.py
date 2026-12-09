@@ -1,4 +1,4 @@
-"""Metrics of PLANNING.md §7 on small hand-made cases with known answers."""
+"""Metrics of PROTOCOL.md §7 on small hand-made cases with known answers."""
 
 import math
 

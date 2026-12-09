@@ -82,7 +82,7 @@ def test_every_transformation_accepts_its_parameters(experiments: dict[str, Expe
 
 
 def macro_purity(spread: float) -> float:
-    """Macro normalised purity@10 of exact cosine search on the ratio-100 base (PLANNING.md §5.2)."""
+    """Macro normalised purity@10 of exact cosine search on the ratio-100 base (PROTOCOL.md §4)."""
     generator = np.random.default_rng(CALIBRATION_SEED)
     dataset = source("synthetic").load(Path(), generator, spread=spread)
     selection = transform("matched_long_tail")(dataset, generator, ratio=100, total=10_899)

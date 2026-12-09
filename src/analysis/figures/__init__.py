@@ -1,4 +1,4 @@
-"""Figures F1-F12 of PLANNING.md §8, grouped by what they draw from.
+"""Figures F1-F12, grouped by what they draw from.
 
 - ``mechanism``: layers and the layer-0 graph (F1, F2, F3, F5);
 - ``search``: entry node and quality curves (F4, F6, F9);

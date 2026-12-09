@@ -1,4 +1,4 @@
-"""Who counts and how much: class sizes, size ranges, the tail, and query weights (PLANNING.md §7.4).
+"""Who counts and how much: class sizes, size ranges, the tail, and query weights (PROTOCOL.md §7.5).
 
 Every per-query value becomes one number per build through an **aggregate**:
 a group of queries (all, the tail, or one size range) and a weighting. A

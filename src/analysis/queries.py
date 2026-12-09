@@ -1,4 +1,4 @@
-"""Per-query metrics: entry node and retrieval quality (PLANNING.md §7.2, §7.4).
+"""Per-query metrics: entry node and retrieval quality (PROTOCOL.md §7.2, §7.3).
 
 Everything is computed from ids: the ids the index returned or entered at,
 the exact top-100 of each query and its distances, and the labels. The
@@ -56,7 +56,7 @@ class Truth:
 
 @dataclass(frozen=True, eq=False)
 class Retrieval:
-    """Per-query retrieval metrics at one ``k`` (PLANNING.md §7.4).
+    """Per-query retrieval metrics at one ``k`` (PROTOCOL.md §7.3).
 
     Attributes
     ----------
@@ -83,7 +83,7 @@ class Retrieval:
 
 @dataclass(frozen=True, eq=False)
 class Entry:
-    """Per-query metrics of the layer-0 entry node (PLANNING.md §7.2).
+    """Per-query metrics of the layer-0 entry node (PROTOCOL.md §7.2).
 
     Attributes
     ----------

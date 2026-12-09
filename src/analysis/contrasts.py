@@ -1,4 +1,4 @@
-"""Paired contrasts between each ``alpha`` and ``alpha = 0`` of the same replicate (PLANNING.md §7.5, §9.2).
+"""Paired contrasts between each ``alpha`` and ``alpha = 0`` of the same replicate (PROTOCOL.md §7.4, §8.2).
 
 Every function returns one row per pair ``(run, reference)``, with the
 describing columns of the run and the paired ``difference`` (or the
@@ -128,7 +128,7 @@ def matched_cost(quality: Table, pairs: Sequence[tuple[RunRecord, RunRecord]], *
 
 def at_target(quality: Table, pairs: Sequence[tuple[RunRecord, RunRecord]], *, fraction: float, k: int,
               group: str, beta: float, target: float) -> Table:
-    """Log ratio of the costs needed to reach a recall target (PLANNING.md §7.5)."""
+    """Log ratio of the costs needed to reach a recall target (PROTOCOL.md §7.4)."""
     chosen = quality.where(fraction=fraction, k=k, group=group, beta=beta, search="search")
     by_run = chosen.split("run")
     values: list[dict[str, float]] = []
