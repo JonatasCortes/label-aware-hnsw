@@ -107,12 +107,13 @@ def regimes_figure(context: Context) -> list[Path]:
         image = ax.imshow(values, cmap=DIVERGING, vmin=-_COLOUR_LIMIT, vmax=_COLOUR_LIMIT, aspect="auto",
                           origin="lower")
         ax.set_xticks(range(len(columns)), [str(ef) for _, ef in columns])
-        for boundary in np.flatnonzero(np.diff([k for k, _ in columns])):
-            ax.axvline(boundary + 0.5, color=TEXT, linewidth=0.8)
+        splits: list[float] = [float(boundary) + 0.5
+                               for boundary in np.flatnonzero(np.diff([k for k, _ in columns])).tolist()]
+        for split in splits:
+            ax.axvline(split, color=TEXT, linewidth=0.8)
         ax.set_yticks(range(len(ranges)), ranges)
         ax.set_xlabel("ef of HNSW")
-        boundaries = [-0.5, *(boundary + 0.5 for boundary in np.flatnonzero(np.diff([k for k, _ in columns]))),
-                      len(columns) - 0.5]
+        boundaries = [-0.5, *splits, len(columns) - 0.5]
         top = ax.secondary_xaxis("top")
         top.set_xticks([(boundaries[i] + boundaries[i + 1]) / 2 for i in range(len(boundaries) - 1)],
                        [f"recall@{k}" for k in sorted(REFERENCE_EF)])
