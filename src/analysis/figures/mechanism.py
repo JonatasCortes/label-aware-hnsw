@@ -214,7 +214,9 @@ def graph_figure(context: Context) -> list[Path]:
     alphas = graph.unique("alpha")
     # Intermediate α have fewer replicates; averaging each α over its own would show replicate
     # differences as α differences, so only the replicates every α has are drawn.
-    shared = set.intersection(*(set(graph.where(alpha=alpha)["replicate"].tolist()) for alpha in alphas))
+    shared: set[float] = {float(replicate) for replicate in graph["replicate"]}
+    for alpha in alphas:
+        shared &= {float(replicate) for replicate in graph.where(alpha=alpha)["replicate"]}
     graph = graph.where(replicate=sorted(shared))
     ranges, position = range_positions(graph.unique("group"))
     figure, axes = panels(1, 1, width=6.0, height=2.8)
